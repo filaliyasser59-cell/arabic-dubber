@@ -29,9 +29,13 @@ def _groq(audio):
 
 
 def _local(audio):
+    """faster-whisper on CPU. The audio is decoded by FFmpeg and passed as an array (no PyAV decoding needed)."""
+    import numpy as np
     from faster_whisper import WhisperModel
+    raw = run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]).stdout
+    wave = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     model = WhisperModel(MODEL, device="cpu", compute_type="int8")
-    segs, _ = model.transcribe(str(audio), language=SRC_LANG, vad_filter=True, beam_size=5,
+    segs, _ = model.transcribe(wave, language=SRC_LANG, vad_filter=True, beam_size=5,
                                condition_on_previous_text=False)
     return [{"start": s.start, "end": s.end, "text": s.text.strip()} for s in segs]
 
