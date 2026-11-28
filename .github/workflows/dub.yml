@@ -1,0 +1,111 @@
+name: Arabic Dubber
+
+on:
+  schedule:
+    - cron: "0 10 * * *"        # every day at 10:00 UTC - edit freely
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Channel name from channels.json (optional)"
+        default: ""
+      video:
+        description: "Process this exact YouTube URL (optional)"
+        default: ""
+      no_upload:
+        description: "Build the video but skip the YouTube upload"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write               # needed to commit history.json
+
+concurrency:
+  group: arabic-dubber
+  cancel-in-progress: false
+
+jobs:
+  dub:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: denoland/setup-deno@v2     # JS runtime that yt-dlp needs for YouTube
+        with:
+          deno-version: v2.x
+
+      - name: System packages (FFmpeg with libass, fonts)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-dejavu-core fonts-noto-core
+
+      - name: Cache the Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ vars.WHISPER_MODEL || 'small' }}
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install --upgrade "yt-dlp[default]"
+
+      - name: Dub the next video
+        id: run
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}      # optional: best translation
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}                  # optional: Groq / Gemini (OpenAI-compatible)
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}                # optional: fast Whisper large-v3
+          WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'small' }}
+          TTS_VOICE: ${{ vars.TTS_VOICE || 'ar-SA-HamedNeural' }}
+          EXTRA_FACT: ${{ vars.EXTRA_FACT || '0' }}
+          BRAND: ${{ vars.BRAND }}
+          END_TEXT: ${{ vars.END_TEXT || 'تابعنا لمزيد من الحقائق' }}
+          YT_PRIVACY: ${{ vars.YT_PRIVACY || 'public' }}
+          IN_CHANNEL: ${{ github.event.inputs.channel || '' }}
+          IN_VIDEO: ${{ github.event.inputs.video || '' }}
+          IN_NO_UPLOAD: ${{ github.event.inputs.no_upload || 'false' }}
+        run: |
+          ARGS=()
+          if [ -n "$IN_CHANNEL" ]; then ARGS+=(--channel "$IN_CHANNEL"); fi
+          if [ -n "$IN_VIDEO" ]; then ARGS+=(--video "$IN_VIDEO"); fi
+          if [ "$IN_NO_UPLOAD" = "true" ]; then ARGS+=(--no-upload); fi
+          python main.py "${ARGS[@]}"
+
+      - name: Commit history.json
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.json
+          if git diff --cached --quiet; then
+            echo "history unchanged"
+          else
+            git commit -m "chore: update history [skip ci]"
+            git pull --rebase --autostash || true
+            git push
+          fi
+
+      - name: Keep the video as an Artifact (upload failed or skipped)
+        if: always() && steps.run.outputs.uploaded != 'true' && hashFiles('output/*.mp4') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dubbed-${{ github.run_number }}
+          path: output/
+          retention-days: 14
+
+      - name: Delete cookies
+        if: always()
+        run: shred -u cookies.txt 2>/dev/null || rm -f cookies.txt
