@@ -1,0 +1,92 @@
+"""Step 1: pick the next unprocessed video from the friends' channels (round-robin) and download it."""
+import os
+
+import yt_dlp
+
+from utils import ROOT, USER_AGENTS, WORK, log, probe, read_json, retry, ytdlp_opts
+
+MAX_SECONDS = float(os.getenv("MAX_SECONDS", "175"))   # keeps the result inside the 3-minute Shorts limit
+MIN_SECONDS = 8
+FORMAT = "bv*[height<=1080]+ba/b[height<=1080]/b"
+DOWNLOADS = WORK / "downloads"
+
+
+def load_channels():
+    chans = (read_json(ROOT / "channels.json", {}) or {}).get("channels", [])
+    chans = [c for c in chans if c.get("url") and "REPLACE" not in c["url"]]
+    if not chans:
+        raise RuntimeError("channels.json has no real channel yet - put your friends' channel URLs in it")
+    return chans
+
+
+def video_info(url):
+    with yt_dlp.YoutubeDL(ytdlp_opts(skip_download=True)) as ydl:
+        i = ydl.extract_info(url, download=False)
+    return {"id": i["id"], "title": i.get("title") or "", "duration": i.get("duration") or 0,
+            "url": f"https://www.youtube.com/watch?v={i['id']}"}
+
+
+def newest_unprocessed(ch, processed, limit=30, checks=12):
+    """Newest video of the channel that was not processed yet and fits the length window."""
+    tab = ch.get("tab", "shorts")
+    url = ch["url"].rstrip("/") + (f"/{tab}" if tab else "")
+
+    def _list(_attempt):
+        with yt_dlp.YoutubeDL(ytdlp_opts(extract_flat=True, skip_download=True, playlistend=limit)) as ydl:
+            return ydl.extract_info(url, download=False)
+
+    res = retry(_list, attempts=3, delays=(5, 15, 30), what=f"list {ch['name']}")
+    max_s, checked = float(ch.get("max_seconds", MAX_SECONDS)), 0
+    for e in (res or {}).get("entries") or []:
+        if not e or not e.get("id") or e["id"] in processed:
+            continue
+        dur = e.get("duration")
+        if dur is None:  # flat listings of some tabs have no duration
+            if checked >= checks:
+                break
+            checked += 1
+            try:
+                dur = video_info(f"https://www.youtube.com/watch?v={e['id']}")["duration"]
+            except Exception as err:  # noqa: BLE001
+                log.warning("cannot read %s: %s", e["id"], str(err)[:150])
+                continue
+        if MIN_SECONDS <= dur <= max_s:
+            return {"id": e["id"], "title": e.get("title") or "", "duration": dur,
+                    "url": f"https://www.youtube.com/watch?v={e['id']}"}
+    return None
+
+
+def pick_video(hist, only=""):
+    """(channel, video): the channel used least recently that still has a new video."""
+    chans = load_channels()
+    if only:
+        chans = [c for c in chans if c["name"].lower() == only.lower()] or chans
+    skip = set(hist["processed"]) | {k for k, n in hist.get("failed", {}).items() if n >= 2}  # give up after 2 failures
+    for ch in sorted(chans, key=lambda c: hist["channel_last_used"].get(c["name"], "")):
+        v = newest_unprocessed(ch, skip)
+        if v:
+            log.info("picked '%s' from %s", v["title"][:60], ch["name"])
+            return ch, v
+        log.info("no new video in %s", ch["name"])
+    raise RuntimeError("no new video found in any channel")
+
+
+def download(video):
+    """Download (<=1080p) with cookies, 3 attempts, growing delays and a different User-Agent each time."""
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+
+    def _go(attempt):
+        opts = ytdlp_opts(format=FORMAT, merge_output_format="mp4", noplaylist=True,
+                          outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), concurrent_fragment_downloads=4)
+        opts["http_headers"] = {"User-Agent": USER_AGENTS[attempt % len(USER_AGENTS)]}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(video["url"], download=True)
+
+    info = retry(_go, attempts=3, delays=(8, 25, 60), what=f"download {video['id']}")
+    path = next((p for p in sorted(DOWNLOADS.glob(f"{video['id']}.*")) if p.suffix in (".mp4", ".mkv", ".webm")), None)
+    if path is None:
+        raise RuntimeError("file missing after download")
+    meta = probe(path)
+    log.info("downloaded %s (%dx%d, %.0f s)", video["id"], meta["width"], meta["height"], meta["duration"])
+    return {**video, "title": info.get("title") or video["title"], "path": str(path), "duration": meta["duration"],
+            "width": meta["width"], "height": meta["height"]}
