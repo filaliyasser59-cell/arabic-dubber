@@ -1,0 +1,78 @@
+"""Step 2: Hindi speech -> timed segments (faster-whisper on CPU, or Groq Whisper API if GROQ_API_KEY is set)."""
+import os
+import re
+from pathlib import Path
+
+import requests
+
+from utils import log, run
+
+MODEL = os.getenv("WHISPER_MODEL", "small")     # "medium" is more accurate for Hindi but slower
+SRC_LANG = os.getenv("SRC_LANG", "hi")
+
+
+def extract_audio(video, out):
+    run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame",
+         "-b:a", "48k", out])
+    return out
+
+
+def _groq(audio):
+    with open(audio, "rb") as f:
+        r = requests.post("https://api.groq.com/openai/v1/audio/transcriptions", timeout=180,
+                          headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
+                          files={"file": (Path(audio).name, f, "audio/mpeg")},
+                          data={"model": "whisper-large-v3", "language": SRC_LANG,
+                                "response_format": "verbose_json", "temperature": 0})
+    r.raise_for_status()
+    return [{"start": s["start"], "end": s["end"], "text": s["text"].strip()} for s in r.json()["segments"]]
+
+
+def _local(audio):
+    from faster_whisper import WhisperModel
+    model = WhisperModel(MODEL, device="cpu", compute_type="int8")
+    segs, _ = model.transcribe(str(audio), language=SRC_LANG, vad_filter=True, beam_size=5,
+                               condition_on_previous_text=False)
+    return [{"start": s.start, "end": s.end, "text": s.text.strip()} for s in segs]
+
+
+def tidy(segs):
+    """Drop empty/very short pieces and immediate repeats (a typical Whisper hallucination)."""
+    out = []
+    for s in segs:
+        if len(s["text"]) < 2 or s["end"] - s["start"] < 0.3 or (out and out[-1]["text"] == s["text"]):
+            continue
+        out.append(s)
+    return out
+
+
+def split_long(segs, max_len=8.0):
+    """Cut segments longer than 8 s at sentence ends (time shared by text length) so the dub stays in sync."""
+    out = []
+    for s in segs:
+        parts = [p.strip() for p in re.split(r"(?<=[\u0964.?!])\s+", s["text"]) if p.strip()]
+        if s["end"] - s["start"] <= max_len or len(parts) < 2:
+            out.append(s)
+            continue
+        total, t = sum(len(p) for p in parts), s["start"]
+        for p in parts:
+            d = (s["end"] - s["start"]) * len(p) / total
+            out.append({"start": t, "end": t + d, "text": p})
+            t += d
+    return out
+
+
+def transcribe(video, work):
+    audio = extract_audio(video, work / "audio.mp3")
+    try:
+        segs = _groq(audio) if os.getenv("GROQ_API_KEY") else _local(audio)
+    except Exception as e:  # noqa: BLE001
+        if not os.getenv("GROQ_API_KEY"):
+            raise
+        log.warning("Groq failed (%s) - using local faster-whisper", str(e)[:120])
+        segs = _local(audio)
+    segs = split_long(tidy(segs))
+    if not segs or sum(s["end"] - s["start"] for s in segs) < 3:
+        raise RuntimeError("no speech detected in the video")
+    log.info("%d Hindi segments, %.0f s of speech", len(segs), sum(s["end"] - s["start"] for s in segs))
+    return segs
