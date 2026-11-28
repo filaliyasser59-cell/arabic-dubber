@@ -1,0 +1,86 @@
+"""Step 3: Hindi -> Arabic for dubbing (LLM with time budgets, free Google Translate as fallback) + hook/title/hashtags."""
+import json
+import os
+import random
+import re
+
+import requests
+
+from utils import log
+
+CPS = float(os.getenv("ARABIC_CPS", "13"))      # Arabic characters the voice speaks per second
+AR = re.compile(r"[\u0600-\u06FF]")
+HOOKS = ["حقيقة ستصدمك!", "هل كنت تعلم هذا؟", "معلومة لن تصدقها!", "شاهد حتى النهاية!"]
+
+PROMPT = """You localise a short Hindi "facts" video into Arabic for voice-over dubbing.
+Input: a JSON list of speech segments (index i, seconds, max_chars budget, Hindi text). Video title: {title}
+Rules:
+- Translate faithfully into clear, natural, spoken Modern Standard Arabic. Keep names, numbers and units exact.
+- Every Arabic line must be speakable in its time: stay within max_chars. Shorten the wording when needed, never drop a fact.
+- Never add facts that are not in the video. One Arabic line per input segment, same order.
+- "hook": a curiosity-sparking Arabic opening line, max 7 words, based only on the video content.
+- "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
+- "hashtags": 5 short words (Arabic or English) without '#', use _ instead of spaces.
+- {bonus_rule}
+Return ONLY JSON: {{"lines": [...], "hook": "...", "title": "...", "description": "...", "hashtags": [...], "bonus": "..."}}
+SEGMENTS:
+"""
+
+
+def llm_json(prompt):
+    """Anthropic (ANTHROPIC_API_KEY) or any OpenAI-compatible API (LLM_API_KEY + LLM_BASE_URL: Groq, Gemini...)."""
+    try:
+        if os.getenv("ANTHROPIC_API_KEY"):
+            r = requests.post("https://api.anthropic.com/v1/messages", timeout=120,
+                              headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"},
+                              json={"model": os.getenv("LLM_MODEL", "claude-sonnet-5-5"), "max_tokens": 4000,
+                                    "messages": [{"role": "user", "content": prompt}]})
+            r.raise_for_status()
+            text = r.json()["content"][0]["text"]
+        elif os.getenv("LLM_API_KEY") and os.getenv("LLM_BASE_URL"):
+            r = requests.post(os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions", timeout=120,
+                              headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]},
+                              json={"model": os.getenv("LLM_MODEL", "llama-3.3-70b-versatile"), "temperature": 0.3,
+                                    "messages": [{"role": "user", "content": prompt}]})
+            r.raise_for_status()
+            text = r.json()["choices"][0]["message"]["content"]
+        else:
+            return None
+        return json.loads(re.search(r"\{.*\}", text, re.S).group(0))
+    except Exception as e:  # noqa: BLE001
+        log.warning("LLM translation failed: %s", str(e)[:200])
+        return None
+
+
+def fallback(segs, title):
+    """No LLM key: free Google Translate (deep-translator) line by line, template hook."""
+    from deep_translator import GoogleTranslator
+    tr = GoogleTranslator(source="hi", target="ar")
+    lines = [(tr.translate(s["text"]) or "").strip() for s in segs]
+    try:
+        t = tr.translate(title) if title else ""
+    except Exception:  # noqa: BLE001
+        t = ""
+    return {"lines": lines, "hook": random.choice(HOOKS), "title": (t or lines[0])[:60],
+            "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات", "هل_تعلم"], "bonus": ""}
+
+
+def localize(segs, title, bonus=False):
+    """-> {"lines": [one Arabic line per segment], "hook", "title", "description", "hashtags", "bonus"}"""
+    items = [{"i": i, "sec": round(s["end"] - s["start"], 1), "max_chars": max(14, int((s["end"] - s["start"]) * CPS)),
+              "hindi": s["text"]} for i, s in enumerate(segs)]
+    rule = ('"bonus": one extra related fact in ONE Arabic sentence, only if you are certain it is true, else "".'
+            if bonus else '"bonus": always "".')
+    data = llm_json(PROMPT.format(title=title, bonus_rule=rule) + json.dumps(items, ensure_ascii=False))
+    ok = (data and isinstance(data.get("lines"), list) and len(data["lines"]) == len(segs)
+          and all(AR.search(str(x)) for x in data["lines"]))
+    if not ok:
+        log.warning("LLM result missing or invalid - falling back to Google Translate")
+        data = fallback(segs, title)
+    data["lines"] = [str(x).strip() for x in data["lines"]]
+    data["hook"] = str(data.get("hook") or random.choice(HOOKS)).strip()[:70]
+    data["title"] = str(data.get("title") or data["hook"]).strip()[:65]
+    data["description"] = str(data.get("description") or "").strip()
+    data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
+    data["bonus"] = str(data.get("bonus") or "").strip() if bonus else ""
+    return data
