@@ -3,10 +3,11 @@ import json
 import os
 import random
 import re
+import time
 
 import requests
 
-from utils import log
+from utils import log, retry
 
 CPS = float(os.getenv("ARABIC_CPS", "13"))      # Arabic characters the voice speaks per second
 AR = re.compile(r"[\u0600-\u06FF]")
@@ -53,14 +54,26 @@ def llm_json(prompt):
 
 
 def fallback(segs, title):
-    """No LLM key: free Google Translate (deep-translator) line by line, template hook."""
-    from deep_translator import GoogleTranslator
-    tr = GoogleTranslator(source="hi", target="ar")
-    lines = [(tr.translate(s["text"]) or "").strip() for s in segs]
-    try:
-        t = tr.translate(title) if title else ""
-    except Exception:  # noqa: BLE001
-        t = ""
+    """No LLM key: free translators line by line (Google first, then MyMemory), slowly and with retries,
+    because shared GitHub servers hit the free rate limits easily. A Groq key avoids all of this."""
+    from deep_translator import GoogleTranslator, MyMemoryTranslator
+    texts = [s["text"] for s in segs] + ([title] if title else [])
+    out = None
+    for name, make in (("Google", lambda: GoogleTranslator(source="hi", target="ar")),
+                       ("MyMemory", lambda: MyMemoryTranslator(source="hi-IN", target="ar-SA"))):
+        try:
+            tr, out = make(), []
+            for t in texts:
+                out.append(retry(lambda _a, t=t: (tr.translate(t) or "").strip(), attempts=4, delays=(5, 15, 30),
+                                 what=f"{name} translate"))
+                time.sleep(1.0)
+            break
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s translator failed (%s) - trying the next one", name, str(e)[:100])
+            out = None
+    if out is None:
+        raise RuntimeError("free translators are rate-limited - add a free GROQ_API_KEY / LLM_API_KEY (see README)")
+    lines, t = out[:len(segs)], (out[len(segs)] if title else "")
     return {"lines": lines, "hook": random.choice(HOOKS), "title": (t or lines[0])[:60],
             "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات", "هل_تعلم"], "bonus": ""}
 
