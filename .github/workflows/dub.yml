@@ -54,7 +54,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install --upgrade "yt-dlp[default]"
+          pip install --upgrade "yt-dlp[default]>=2026.11.23" bgutil-ytdlp-pot-provider
+          yt-dlp --version
+          deno --version | head -1
+
+      - name: Start the YouTube PO-token helper (bgutil)
+        run: |
+          docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4416/ping; then echo; break; fi
+            sleep 2
+          done
+
+      - name: Diagnostics - can yt-dlp see YouTube formats from this server?
+        continue-on-error: true
+        run: |
+          yt-dlp -v -F "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2>&1 | grep -E "yt-dlp version|JS runtimes|PO Token Providers|JS Challenge|WARNING|ERROR|^ID |^[0-9a-z_-]+ +(mp4|m4a|webm)" | head -40
 
       - name: Dub the next video
         id: run
