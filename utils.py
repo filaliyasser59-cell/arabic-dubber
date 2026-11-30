@@ -76,11 +76,29 @@ def retry(fn, attempts=3, delays=(8, 25, 60), what="task"):
             time.sleep(delays[min(i, len(delays) - 1)] + random.uniform(0, 3))
 
 
-def ytdlp_opts(**extra):
-    """Base yt-dlp options: cookies, random Firefox user-agent, optional JS runtime override."""
-    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "retries": 5, "fragment_retries": 5,
-            "socket_timeout": 30, "http_headers": {"User-Agent": random.choice(USER_AGENTS)}}
-    if COOKIES.exists():
+YT_CLIENTS = ("default", "mweb", "android_vr")   # mweb gets PO tokens from the bgutil helper, android_vr needs none
+
+
+class _YtLog:
+    """Send yt-dlp warnings/errors to our log: they say exactly why a video cannot be downloaded."""
+    def debug(self, msg):
+        pass
+
+    def info(self, msg):
+        pass
+
+    def warning(self, msg):
+        log.warning("yt-dlp: %s", str(msg)[:400])
+
+    def error(self, msg):
+        log.warning("yt-dlp: %s", str(msg)[:400])
+
+
+def ytdlp_opts(use_cookies=True, clients=YT_CLIENTS, **extra):
+    """Base yt-dlp options. No custom User-Agent (yt-dlp must use the one that matches each YouTube client)."""
+    opts = {"logger": _YtLog(), "noprogress": True, "retries": 5, "fragment_retries": 5, "socket_timeout": 30,
+            "extractor_args": {"youtube": {"player_client": list(clients)}}}
+    if use_cookies and COOKIES.exists():
         opts["cookiefile"] = str(COOKIES)
     if os.getenv("YTDLP_JS_RUNTIME"):
         opts["js_runtimes"] = {os.environ["YTDLP_JS_RUNTIME"]: {}}
