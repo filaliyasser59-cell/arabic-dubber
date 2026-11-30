@@ -3,12 +3,17 @@ import os
 
 import yt_dlp
 
-from utils import ROOT, USER_AGENTS, WORK, log, probe, read_json, retry, ytdlp_opts
+from utils import ROOT, WORK, log, probe, read_json, retry, ytdlp_opts
 
 MAX_SECONDS = float(os.getenv("MAX_SECONDS", "175"))   # keeps the result inside the 3-minute Shorts limit
 MIN_SECONDS = 8
-FORMAT = "bv*[height<=1080]+ba/b[height<=1080]/b"
+SORT = ["res:1080", "vcodec:h264", "acodec:aac"]       # prefer <=1080p H.264; no strict -f filter that can fail
+# Download attempts: 1) cookies + clients with PO tokens  2) no cookies (a bad cookie file must not block us)
+# 3) cookies + TV / Safari-HLS clients
+STRATEGIES = [dict(), dict(use_cookies=False), dict(clients=("tv", "web_safari"))]
 DOWNLOADS = WORK / "downloads"
+INBOX = ROOT / "inbox"                                  # video files you upload yourself (no YouTube needed)
+VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
 def load_channels():
@@ -20,7 +25,7 @@ def load_channels():
 
 
 def video_info(url):
-    with yt_dlp.YoutubeDL(ytdlp_opts(skip_download=True)) as ydl:
+    with yt_dlp.YoutubeDL(ytdlp_opts(skip_download=True, ignore_no_formats_error=True)) as ydl:
         i = ydl.extract_info(url, download=False)
     return {"id": i["id"], "title": i.get("title") or "", "duration": i.get("duration") or 0,
             "url": f"https://www.youtube.com/watch?v={i['id']}"}
@@ -41,6 +46,8 @@ def newest_unprocessed(ch, processed, limit=30, checks=12):
         if not e or not e.get("id") or e["id"] in processed:
             continue
         dur = e.get("duration")
+        if dur is None and tab == "shorts":  # Shorts are short by definition; the real length is checked after download
+            dur = MIN_SECONDS
         if dur is None:  # flat listings of some tabs have no duration
             if checked >= checks:
                 break
@@ -56,8 +63,26 @@ def newest_unprocessed(ch, processed, limit=30, checks=12):
     return None
 
 
+def pick_inbox(hist):
+    """Oldest not-yet-processed video file in inbox/. Uses the settings of the first real channel (logo spots...)."""
+    skip = set(hist["processed"]) | {k for k, n in hist.get("failed", {}).items() if n >= 2}
+    for p in sorted(INBOX.glob("*")) if INBOX.exists() else []:
+        if p.suffix.lower() in VIDEO_EXT and f"file:{p.name}" not in skip:
+            try:
+                base = dict(load_channels()[0])
+            except RuntimeError:
+                base = {}
+            log.info("picked file from inbox: %s", p.name)
+            return ({**base, "name": "inbox"},
+                    {"id": f"file:{p.name}", "title": p.stem, "duration": 0, "url": "", "path": str(p)})
+    return None
+
+
 def pick_video(hist, only=""):
-    """(channel, video): the channel used least recently that still has a new video."""
+    """(channel, video): a file from inbox/ first, otherwise the least recently used channel with a new video."""
+    found = pick_inbox(hist)
+    if found:
+        return found
     chans = load_channels()
     if only:
         chans = [c for c in chans if c["name"].lower() == only.lower()] or chans
@@ -72,13 +97,17 @@ def pick_video(hist, only=""):
 
 
 def download(video):
-    """Download (<=1080p) with cookies, 3 attempts, growing delays and a different User-Agent each time."""
+    """Download (<=1080p): 3 attempts with growing delays and a different strategy each time (see STRATEGIES)."""
+    if video.get("path"):  # a local file from inbox/
+        meta = probe(video["path"])
+        if meta["duration"] > 180:
+            raise RuntimeError(f"video is {meta['duration']:.0f} s - Shorts can be 3 minutes at most")
+        return {**video, "duration": meta["duration"], "width": meta["width"], "height": meta["height"]}
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
 
     def _go(attempt):
-        opts = ytdlp_opts(format=FORMAT, merge_output_format="mp4", noplaylist=True,
-                          outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), concurrent_fragment_downloads=4)
-        opts["http_headers"] = {"User-Agent": USER_AGENTS[attempt % len(USER_AGENTS)]}
+        opts = ytdlp_opts(**STRATEGIES[attempt % len(STRATEGIES)], format_sort=SORT, merge_output_format="mp4",
+                          noplaylist=True, outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), concurrent_fragment_downloads=4)
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(video["url"], download=True)
 
