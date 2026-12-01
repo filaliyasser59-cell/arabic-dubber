@@ -3,14 +3,17 @@ import argparse
 import base64
 import os
 import shutil
-from pathlib import Path
 
+import dub
 import fetch
-from utils import COOKIES, HISTORY, OUT, ROOT, WORK, gha_error, log, now_iso, read_json, set_output, write_json
+import render
+import transcribe
+import translate
+import upload
+from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
 BADGE = os.getenv("BADGE_TEXT", "حقيقة رقم {n}")
-FETCHED = ROOT / "fetched"                      # video handed from the download job to the dubbing job
 
 
 def prepare_cookies():
@@ -42,37 +45,8 @@ def load_history():
     return h
 
 
-def fetch_only(a):
-    """Only download the next video (own job: if GitHub's IP is blocked, another server can try again)."""
-    hist = load_history()
-    if a.video:
-        v, ch = fetch.video_info(a.video), {"name": a.channel or "manual"}
-    else:
-        ch, v = fetch.pick_video(hist, a.channel, inbox=False)
-    dv = fetch.download(v)
-    FETCHED.mkdir(exist_ok=True)
-    shutil.copy(dv["path"], FETCHED / "video.mp4")
-    write_json(FETCHED / "meta.json", {"channel": ch, "video": {k: v[k] for k in ("id", "title", "duration", "url")}})
-    set_output("fetched", "true")
-    log.info("fetched %s (%s)", v["id"], v["title"][:60])
-
-
-def load_fetched(root):
-    """(channel, video) from a folder made by fetch_only (searches sub-folders too), or None."""
-    for meta in sorted(Path(root).rglob("meta.json")):
-        data, video = read_json(meta), meta.parent / "video.mp4"
-        if data and video.exists():
-            return data["channel"], {**data["video"], "path": str(video)}
-    return None
-
-
 def process(ch, v, hist):
     """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
-    import dub
-    import render
-    import transcribe
-    import translate
-    import upload
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
     tr = translate.localize(segs, dv["title"], bonus=os.getenv("EXTRA_FACT") == "1")
@@ -98,30 +72,14 @@ def main(argv=None):
     p.add_argument("--channel", default="", help="channel name from channels.json")
     p.add_argument("--video", default="", help="process this YouTube URL instead of picking one")
     p.add_argument("--no-upload", action="store_true")
-    p.add_argument("--fetch-only", action="store_true", help="just download the next video (used by the fetch jobs)")
-    p.add_argument("--from-fetched", default="", help="folder with the video made by --fetch-only")
     a = p.parse_args(argv)
     OUT.mkdir(exist_ok=True)
     WORK.mkdir(exist_ok=True)
     uploaded = None
     try:
-        if a.fetch_only or not a.from_fetched:
-            prepare_cookies()
-        if a.fetch_only:
-            fetch_only(a)
-            return
+        prepare_cookies()
         hist = load_history()
-        found = load_fetched(a.from_fetched) if a.from_fetched else None
-        if found:
-            ch, v = found
-        elif a.from_fetched:  # every download attempt failed: use files from inbox/ when there are some
-            found = fetch.pick_inbox(hist)
-            if not found:
-                gha_error("YouTube blocked all download attempts from GitHub's servers. Run the workflow again later "
-                          "(every run gets new servers, so new IP addresses).")
-                raise RuntimeError("no downloaded video available")
-            ch, v = found
-        elif a.video:
+        if a.video:
             v = fetch.video_info(a.video)
             ch = next((c for c in fetch.load_channels() if c["name"].lower() == a.channel.lower()),
                       {"name": a.channel or "Original channel"})
@@ -135,7 +93,6 @@ def main(argv=None):
             raise
         if not a.no_upload:
             try:
-                import upload
                 uploaded = upload.upload_video(res["video"], meta, res["thumb"])
                 log.info("uploaded: %s", uploaded["url"])
             except Exception as e:  # noqa: BLE001
