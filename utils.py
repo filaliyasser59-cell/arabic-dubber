@@ -79,6 +79,9 @@ def retry(fn, attempts=3, delays=(8, 25, 60), what="task"):
 YT_CLIENTS = ("default", "mweb", "android_vr")   # mweb gets PO tokens from the bgutil helper, android_vr needs none
 
 
+YT_NOTES = []   # distinct yt-dlp warnings of this run (shown in the final error so the cause is obvious)
+
+
 class _YtLog:
     """Send yt-dlp warnings/errors to our log: they say exactly why a video cannot be downloaded."""
     def debug(self, msg):
@@ -88,10 +91,18 @@ class _YtLog:
         pass
 
     def warning(self, msg):
-        log.warning("yt-dlp: %s", str(msg)[:400])
+        text = " ".join(str(msg).split())
+        log.warning("yt-dlp: %s", text[:400])
+        if text[:150] not in YT_NOTES:
+            YT_NOTES.append(text[:150])
 
-    def error(self, msg):
-        log.warning("yt-dlp: %s", str(msg)[:400])
+    error = warning
+
+
+def gha_error(message):
+    """Show a message in the red 'Annotations' box at the top of the GitHub Actions run page."""
+    print("::error title=Arabic Dubber::" + str(message).replace("%", " ").replace("\r", " ").replace("\n", "%0A")[:900],
+          flush=True)
 
 
 def ytdlp_opts(use_cookies=True, clients=YT_CLIENTS, **extra):
