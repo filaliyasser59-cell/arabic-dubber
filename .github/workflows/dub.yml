@@ -24,77 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # YouTube blocks some of GitHub's server addresses. So the download is its own job and runs on 3 different
-  # servers at the same time (3 different IP addresses): it is enough that one of them succeeds.
-  fetch:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {attempt: 1, pre: ""}
-          - {attempt: 2, pre: ""}
-          - {attempt: 3, pre: "--pre"}   # the third server uses the nightly yt-dlp (newest YouTube fixes)
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - uses: denoland/setup-deno@v2     # JS runtime that yt-dlp needs for YouTube
-        with:
-          deno-version: v2.x
-
-      - name: Python packages
-        run: |
-          python -m pip install --upgrade pip
-          pip install --upgrade ${{ matrix.pre }} "yt-dlp[default]>=2026.11.23" bgutil-ytdlp-pot-provider
-          yt-dlp --version
-          deno --version | head -1
-
-      - name: Start the YouTube PO-token helper (bgutil)
-        run: |
-          docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4416/ping; then echo; break; fi
-            sleep 2
-          done
-
-      - name: Diagnostics - can yt-dlp see YouTube formats from this server?
-        if: matrix.attempt == 1
-        continue-on-error: true
-        run: |
-          yt-dlp -v -F "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2>&1 | grep -E "yt-dlp version|JS runtimes|PO Token Providers|JS Challenge|WARNING|ERROR|^ID |^[0-9a-z_-]+ +(mp4|m4a|webm)" | head -40
-
-      - name: Download the next video
-        continue-on-error: true
-        env:
-          YT_COOKIES: ${{ secrets.YT_COOKIES }}
-          IN_CHANNEL: ${{ github.event.inputs.channel || '' }}
-          IN_VIDEO: ${{ github.event.inputs.video || '' }}
-        run: |
-          ARGS=(--fetch-only)
-          if [ -n "$IN_CHANNEL" ]; then ARGS+=(--channel "$IN_CHANNEL"); fi
-          if [ -n "$IN_VIDEO" ]; then ARGS+=(--video "$IN_VIDEO"); fi
-          python main.py "${ARGS[@]}"
-
-      - name: Hand the video to the dubbing job
-        if: hashFiles('fetched/meta.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: fetched-${{ matrix.attempt }}
-          path: fetched/
-          retention-days: 1
-
-      - name: Delete cookies
-        if: always()
-        run: shred -u cookies.txt 2>/dev/null || rm -f cookies.txt
-
   dub:
-    needs: fetch
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -104,6 +34,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+
+      - uses: denoland/setup-deno@v2     # JS runtime that yt-dlp needs for YouTube
+        with:
+          deno-version: v2.x
 
       - name: System packages (FFmpeg with libass, fonts)
         run: |
@@ -120,17 +54,27 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install --upgrade "yt-dlp[default]>=2026.11.23" bgutil-ytdlp-pot-provider
+          yt-dlp --version
+          deno --version | head -1
 
-      - name: Collect the downloaded video
-        uses: actions/download-artifact@v4
+      - name: Start the YouTube PO-token helper (bgutil)
+        run: |
+          docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4416/ping; then echo; break; fi
+            sleep 2
+          done
+
+      - name: Diagnostics - can yt-dlp see YouTube formats from this server?
         continue-on-error: true
-        with:
-          pattern: fetched-*
-          path: dl
+        run: |
+          yt-dlp -v -F "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2>&1 | grep -E "yt-dlp version|JS runtimes|PO Token Providers|JS Challenge|WARNING|ERROR|^ID |^[0-9a-z_-]+ +(mp4|m4a|webm)" | head -40
 
-      - name: Dub the video
+      - name: Dub the next video
         id: run
         env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -145,9 +89,13 @@ jobs:
           BRAND: ${{ vars.BRAND }}
           END_TEXT: ${{ vars.END_TEXT || 'تابعنا لمزيد من الحقائق' }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY || 'public' }}
+          IN_CHANNEL: ${{ github.event.inputs.channel || '' }}
+          IN_VIDEO: ${{ github.event.inputs.video || '' }}
           IN_NO_UPLOAD: ${{ github.event.inputs.no_upload || 'false' }}
         run: |
-          ARGS=(--from-fetched dl)
+          ARGS=()
+          if [ -n "$IN_CHANNEL" ]; then ARGS+=(--channel "$IN_CHANNEL"); fi
+          if [ -n "$IN_VIDEO" ]; then ARGS+=(--video "$IN_VIDEO"); fi
           if [ "$IN_NO_UPLOAD" = "true" ]; then ARGS+=(--no-upload); fi
           python main.py "${ARGS[@]}"
 
@@ -172,3 +120,7 @@ jobs:
           name: dubbed-${{ github.run_number }}
           path: output/
           retention-days: 14
+
+      - name: Delete cookies
+        if: always()
+        run: shred -u cookies.txt 2>/dev/null || rm -f cookies.txt
