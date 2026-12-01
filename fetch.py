@@ -3,7 +3,7 @@ import os
 
 import yt_dlp
 
-from utils import ROOT, WORK, log, probe, read_json, retry, ytdlp_opts
+from utils import ROOT, WORK, YT_NOTES, gha_error, log, probe, read_json, retry, ytdlp_opts
 
 MAX_SECONDS = float(os.getenv("MAX_SECONDS", "175"))   # keeps the result inside the 3-minute Shorts limit
 MIN_SECONDS = 8
@@ -78,9 +78,9 @@ def pick_inbox(hist):
     return None
 
 
-def pick_video(hist, only=""):
+def pick_video(hist, only="", inbox=True):
     """(channel, video): a file from inbox/ first, otherwise the least recently used channel with a new video."""
-    found = pick_inbox(hist)
+    found = pick_inbox(hist) if inbox else None
     if found:
         return found
     chans = load_channels()
@@ -111,7 +111,12 @@ def download(video):
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(video["url"], download=True)
 
-    info = retry(_go, attempts=3, delays=(8, 25, 60), what=f"download {video['id']}")
+    try:
+        info = retry(_go, attempts=3, delays=(8, 25, 60), what=f"download {video['id']}")
+    except Exception as e:  # noqa: BLE001
+        why = " | ".join(YT_NOTES[-6:]) or str(e)[:300]
+        gha_error(f"YouTube download failed. yt-dlp said: {why}")
+        raise RuntimeError(f"download failed - yt-dlp said: {why}") from e
     path = next((p for p in sorted(DOWNLOADS.glob(f"{video['id']}.*")) if p.suffix in (".mp4", ".mkv", ".webm")), None)
     if path is None:
         raise RuntimeError("file missing after download")
