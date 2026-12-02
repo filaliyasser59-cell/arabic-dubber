@@ -1,4 +1,4 @@
-"""Orchestrator: friend's video -> Hindi speech -> Arabic text -> Arabic voice -> captions -> YouTube."""
+"""Orchestrator: friend's video -> Hindi speech -> new Arabic script -> Arabic voice -> captions -> YouTube."""
 import argparse
 import base64
 import os
@@ -13,7 +13,6 @@ import upload
 from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
-BADGE = os.getenv("BADGE_TEXT", "حقيقة رقم {n}")
 
 
 def prepare_cookies():
@@ -46,7 +45,7 @@ def load_history():
 
 
 def process(ch, v, hist):
-    """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
+    """Download -> transcribe -> write the Arabic script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
     tr = translate.localize(segs, dv["title"], bonus=os.getenv("EXTRA_FACT") == "1")
@@ -57,7 +56,7 @@ def process(ch, v, hist):
         lines.append("معلومة إضافية: " + tr["bonus"])
     timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
-           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1), "end_text": END_TEXT,
+           "hook": tr["hook"], "end_text": END_TEXT,
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
