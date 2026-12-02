@@ -1,4 +1,4 @@
-"""Step 5: Arabic karaoke captions (ASS/libass), hook, badge, end card, music with ducking, loudnorm -> MP4."""
+"""Step 5: Arabic karaoke captions (ASS/libass), hook, end card, music with ducking, loudnorm -> MP4."""
 import glob
 import os
 import random
@@ -15,14 +15,18 @@ W, H, FPS = 1080, 1920, 30
 END_LEN = 2.6                                   # end card length (s)
 GOLD, WHITE, DARK = "&H0000C4FF", "&H00FFFFFF", "&H00221009"      # ASS colours are &HAABBGGRR
 CAP_Y = int(os.getenv("CAPTION_Y", "1290"))     # caption baseline (px from the top)
+CAP_SIZE = int(os.getenv("CAPTION_SIZE", "84")) # caption font size (raise it if the new font looks small)
 MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.30"))
 PRESET = os.getenv("X264_PRESET", "medium")
 RLM = "\u200f"                                  # forces right-to-left direction
 LOGO_FILE = ROOT / "logo.png"                   # your channel logo (put it in the repo root)
 LOGO_POS = (0.917, 0.057, 0.13)                 # avatar centre x, centre y (fractions) and diameter (fraction of width)
 PUNCT = "\u060c,.\u061f?!:\u061b"
-FONT_URLS = ["https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
-             "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
+# Caption font: first one that downloads and loads wins. Set FONT_URL to use any other .ttf of your choice.
+FONT_URLS = ([os.environ["FONT_URL"]] if os.getenv("FONT_URL") else []) + [
+    "https://github.com/google/fonts/raw/main/ofl/lalezar/Lalezar-Regular.ttf",
+    "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf",
+    "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf"]
 
 
 # ---------------------------------------------------------------- font
@@ -35,7 +39,7 @@ def _loadable(p):
 
 
 def pick_font():
-    """Tajawal (downloaded once), else any Arabic-capable system font."""
+    """Lalezar (downloaded once), else Almarai / Tajawal, else any Arabic-capable system font."""
     fd = ASSETS / "fonts"
     fd.mkdir(parents=True, exist_ok=True)
     for url in FONT_URLS:
@@ -122,9 +126,8 @@ def ass_header(font):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
-        st("Cap", 84, GOLD, WHITE, DARK, "&H80000000", 1, 8, 3, 2, 90),
+        st("Cap", CAP_SIZE, GOLD, WHITE, DARK, "&H80000000", 1, 8, 3, 2, 90),
         st("Hook", 118, WHITE, WHITE, DARK, "&H80000000", 1, 10, 4, 5),
-        st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
         st("End", 100, WHITE, WHITE, DARK, "&H80000000", 1, 9, 3, 5),
         st("Brand", 44, WHITE, WHITE, DARK, "&H80000000", 1, 5, 0, 9, 0, 0),
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
@@ -153,7 +156,6 @@ def make_ass(font, job, T):
                                     f"{RLM}{karaoke}", 1))
     out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}"
                                       f"{RLM}{clean(job['hook'])}", 2))
-    out.append(dlg(0, T, "Badge", f"{{\\an7\\pos(48,150)}}{RLM}{clean(job['badge'])}", 3))
     out.append(brand_line(job, T))
     t0 = T - END_LEN + 0.2
     out.append(dlg(t0, T, "End", f"{{\\an5\\pos(540,850)\\fad(250,0)}}{RLM}{clean(job['end_text'])}", 4))
@@ -163,7 +165,6 @@ def make_ass(font, job, T):
 def make_thumb_ass(font, job):
     return "\n".join([ass_header(font),
                       dlg(0, 5, "Hook", f"{{\\an5\\pos(540,520)\\fs132}}{RLM}{clean(job['hook'])}", 1),
-                      dlg(0, 5, "Badge", f"{{\\an7\\pos(48,150)}}{RLM}{clean(job['badge'])}", 2),
                       brand_line(job, 5)]) + "\n"
 
 
@@ -299,7 +300,7 @@ def fit_chain(meta, cover):
 
 
 def build(job, out_dir):
-    """job: video, voice, voice_end, timeline, hook, badge, end_text, cover, brand -> {video, thumb, duration}."""
+    """job: video, voice, voice_end, timeline, hook, end_text, cover, brand -> {video, thumb, duration}."""
     work = WORK / "render"
     shutil.rmtree(work, ignore_errors=True)
     (work / "fonts").mkdir(parents=True)
