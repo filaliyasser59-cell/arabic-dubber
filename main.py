@@ -1,4 +1,4 @@
-"""Orchestrator: friend's video -> Hindi speech -> Arabic rewrite -> Arabic voice -> captions -> YouTube."""
+"""Orchestrator: friend's video -> speech -> NEW Arabic script -> Arabic voice -> captions -> YouTube."""
 import argparse
 import base64
 import os
@@ -13,7 +13,7 @@ import upload
 from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
-# ❌ BADGE removed entirely
+BADGE = os.getenv("BADGE_TEXT", "")          # optional badge, e.g. "حقيقة رقم {n}" (off by default)
 
 
 def prepare_cookies():
@@ -21,7 +21,7 @@ def prepare_cookies():
     if not raw:
         log.warning("YT_COOKIES is empty - YouTube may block the download")
         return
-    if "\t" not in raw and "Netscape" not in raw[:60]:
+    if "\t" not in raw and "Netscape" not in raw[:60]:  # also accept a base64 copy of the file
         try:
             raw = base64.b64decode(raw).decode("utf-8")
         except Exception:  # noqa: BLE001
@@ -46,22 +46,23 @@ def load_history():
 
 
 def process(ch, v, hist):
+    """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
     tr = translate.localize(segs, dv["title"], bonus=os.getenv("EXTRA_FACT") == "1")
     lines, dsegs = list(tr["lines"]), list(segs)
-    if tr["bonus"]:
+    if tr["bonus"]:  # optional extra fact, spoken after the original content (review it before publishing!)
         t0 = segs[-1]["end"] + 0.4
         dsegs.append({"start": t0, "end": t0 + max(3.0, len(tr["bonus"]) / translate.CPS)})
         lines.append("معلومة إضافية: " + tr["bonus"])
     timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
-           "hook": tr["hook"], "end_text": END_TEXT,              # ❌ no "badge"
+           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", "end_text": END_TEXT,
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
     meta = upload.build_metadata(tr, END_TEXT)
-    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"]})
+    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"], "facts": tr.get("facts", [])})
     write_json(OUT / "transcript.json", [{"hindi": s["text"], "arabic": l} for s, l in zip(segs, tr["lines"])])
     return res, meta
 
