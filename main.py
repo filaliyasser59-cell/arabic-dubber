@@ -15,7 +15,6 @@ from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_outp
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
 BADGE = os.getenv("BADGE_TEXT", "")          # optional badge, e.g. "حقيقة رقم {n}" (off by default)
 
-
 def prepare_cookies():
     raw = os.getenv("YT_COOKIES", "").strip()
     if not raw:
@@ -29,7 +28,6 @@ def prepare_cookies():
     COOKIES.write_text(raw.replace("\r\n", "\n") + "\n", encoding="utf-8")
     os.chmod(COOKIES, 0o600)
 
-
 def wipe_cookies():
     if COOKIES.exists():
         try:
@@ -37,13 +35,11 @@ def wipe_cookies():
         finally:
             COOKIES.unlink(missing_ok=True)
 
-
 def load_history():
     h = read_json(HISTORY, {}) or {}
     for k, v in (("processed", {}), ("channel_last_used", {}), ("failed", {}), ("counter", 0)):
         h.setdefault(k, v)
     return h
-
 
 def process(ch, v, hist):
     """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
@@ -56,16 +52,19 @@ def process(ch, v, hist):
         dsegs.append({"start": t0, "end": t0 + max(3.0, len(tr["bonus"]) / translate.CPS)})
         lines.append("معلومة إضافية: " + tr["bonus"])
     timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
+    
+    # هنا تم التعديل لاستخدام جملة النهاية العشوائية من translate.py
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
-           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", "end_text": END_TEXT,
+           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", 
+           "end_text": tr.get("end_text", END_TEXT), 
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
+           
     res = render.build(job, OUT)
     meta = upload.build_metadata(tr, END_TEXT)
     write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"], "facts": tr.get("facts", [])})
     write_json(OUT / "transcript.json", [{"hindi": s["text"], "arabic": l} for s, l in zip(segs, tr["lines"])])
     return res, meta
-
 
 def main(argv=None):
     p = argparse.ArgumentParser()
@@ -111,7 +110,6 @@ def main(argv=None):
         set_output("uploaded", "true" if uploaded else "false")
         wipe_cookies()
         shutil.rmtree(WORK, ignore_errors=True)
-
 
 if __name__ == "__main__":
     main()
