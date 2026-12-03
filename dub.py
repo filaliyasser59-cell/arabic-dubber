@@ -44,9 +44,7 @@ def trim_silence(x, thr=0.01, keep=0.04):
 
 
 def build_voice(segs, lines, out_wav, work):
-    """segs: Hindi segments [{start, end}], lines: Arabic text per segment -> (timeline, voice_end).
-    Each Arabic clip starts with its Hindi segment; if it is too long it is sped up (max 1.35x), and whatever
-    still overflows is pushed later so clips never overlap."""
+    """segs: Hindi segments [{start, end}], lines: Arabic text per segment -> (timeline, voice_end)."""
     clips = []
     for i, text in enumerate(lines):
         if text.strip():
@@ -55,28 +53,38 @@ def build_voice(segs, lines, out_wav, work):
             clips.append((i, mp3, trim_silence(load_pcm(mp3))))
     if not clips:
         raise RuntimeError("no Arabic speech was produced")
+    
+    # زيادة حجم المخزن المؤقت لاستيعاب أي تداخل في الصوت
     buf = np.zeros(int((max(s["end"] for s in segs) + 90) * SR), dtype=np.float32)
-    cursor, timeline, tempos = 0.0, [], []
+    timeline, tempos = [], []
+    
     for k, (i, mp3, x) in enumerate(clips):
         s, e = segs[i]["start"], segs[i]["end"]
         nxt = segs[clips[k + 1][0]]["start"] if k + 1 < len(clips) else e + 1.0
         allowed = max(e - s, min(nxt - s - 0.08, (e - s) * 1.2), 0.6)
         tempo = min(MAX_TEMPO, len(x) / SR / allowed) if len(x) / SR > allowed else 1.0
+        
         if tempo > 1.01:
             x = trim_silence(load_pcm(mp3, tempo))
-        start = max(s, cursor)
+        
+        # التعديل هنا: إجبار الصوت على البدء في نفس توقيت الفيديو الأصلي (s) وليس متأخراً
+        start = s 
         a = int(start * SR)
         n = min(len(x), len(buf) - a)
         buf[a:a + n] += x[:n]
+        
         timeline.append({"text": lines[i].strip(), "start": start, "end": start + n / SR})
-        cursor = start + n / SR + 0.08
         tempos.append(tempo)
+    
+    # الحفاظ على الصوت طبيعياً
     buf *= 0.7 / (float(np.abs(buf).max()) or 1.0)
-    pcm = (np.clip(buf[:int(cursor * SR) + SR // 2], -1, 1) * 32767).astype(np.int16)
+    pcm = (np.clip(buf[:int(max(x["end"] for x in timeline) * SR) + SR // 2], -1, 1) * 32767).astype(np.int16)
+    
     with wave.open(str(out_wav), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
-    log.info("voice track %.1f s, %d clips, max speed-up %.2fx", cursor, len(clips), max(tempos))
-    return timeline, cursor
+        
+    log.info("voice track %.1f s, %d clips, max speed-up %.2fx", max(x["end"] for x in timeline), len(clips), max(tempos))
+    return timeline, max(x["end"] for x in timeline)
