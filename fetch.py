@@ -1,5 +1,6 @@
 """Step 1: pick the next unprocessed video from the friends' channels (round-robin) and download it."""
 import os
+import shutil
 
 import yt_dlp
 
@@ -102,19 +103,40 @@ def download(video):
             raise RuntimeError(f"video is {meta['duration']:.0f} s - Shorts can be 3 minutes at most")
         return {**video, "duration": meta["duration"], "width": meta["width"], "height": meta["height"]}
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    GOOD_WIDTH = 700                      # a Short narrower than this is a low-quality stream: try another client
 
     def _go(attempt):
-        # التعديل هنا: استخدمنا format بدلاً من format_sort لضمان عدم فشل التحميل
-        opts = ytdlp_opts(**STRATEGIES[attempt % len(STRATEGIES)], 
-                          format="bv*[height<=1080]+ba/b[height<=1080]/b", 
+        opts = ytdlp_opts(**STRATEGIES[attempt % len(STRATEGIES)],
+                          format="bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
                           merge_output_format="mp4",
-                          noplaylist=True, 
-                          outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), 
+                          noplaylist=True,
+                          outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"),
                           concurrent_fragment_downloads=4)
+        for old in DOWNLOADS.glob(f"{video['id']}.*"):
+            old.unlink(missing_ok=True)
         with yt_dlp.YoutubeDL(opts) as ydl:
-            return ydl.extract_info(video["url"], download=True)
+            info = ydl.extract_info(video["url"], download=True)
+        p = next((p for p in sorted(DOWNLOADS.glob(f"{video['id']}.*")) if p.suffix in (".mp4", ".mkv", ".webm")), None)
+        if p is None:
+            raise RuntimeError("file missing after download")
+        m = probe(p)
+        short_side = min(m["width"], m["height"])
+        log.info("download attempt %d: %dx%d", attempt + 1, m["width"], m["height"])
+        if short_side < GOOD_WIDTH and attempt < len(STRATEGIES) - 1:
+            keep = DOWNLOADS / f"best_{short_side}{p.suffix}"       # keep it as a fallback, then try the next client
+            shutil.copy(p, keep)
+            raise RuntimeError(f"only {short_side}p stream - trying another YouTube client for better quality")
+        return info
 
-    info = retry(_go, attempts=3, delays=(8, 25, 60), what=f"download {video['id']}")
+    try:
+        info = retry(_go, attempts=3, delays=(8, 25, 60), what=f"download {video['id']}")
+    except Exception:
+        spare = sorted(DOWNLOADS.glob("best_*"), key=lambda q: int(q.stem.split("_")[1]), reverse=True)
+        if not spare:
+            raise
+        log.warning("using the best low-quality download we have: %s", spare[0].name)
+        shutil.copy(spare[0], DOWNLOADS / f"{video['id']}{spare[0].suffix}")
+        info = {"title": video["title"]}
     path = next((p for p in sorted(DOWNLOADS.glob(f"{video['id']}.*")) if p.suffix in (".mp4", ".mkv", ".webm")), None)
     if path is None:
         raise RuntimeError("file missing after download")
