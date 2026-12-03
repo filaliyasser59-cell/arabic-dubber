@@ -94,9 +94,12 @@ FIELDS
   word "اشترك". Style for THIS video: {cta_style}. It must feel fresh and natural and must NOT repeat or closely
   copy any of these recent lines: {recent}
 - "hook": a curiosity-sparking Arabic opening line, max 6 words, not a copy of sentence 1.
+- "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (each 1-3 words, 5 words max in total):
+  line 1 names the subject, line 2 is the shocking / curious twist (e.g. ["قواقع الحوت", "سر لا يُفهم"]). Bold, clickable,
+  no punctuation except ? or !, no emoji.
 - "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
 - "hashtags": 5 short words (Arabic or English) without '#', use _ instead of spaces.
-Return ONLY JSON: {{"sentences": ["..."], "cta": "...", "hook": "...", "title": "...", "description": "...", "hashtags": ["..."]}}
+Return ONLY JSON: {{"sentences": ["..."], "cta": "...", "hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
 
 For reference only - what the original said and roughly when (do NOT translate it word by word):
 """
@@ -259,12 +262,12 @@ def pick_cta(recent):
     return random.choice(fresh)
 
 
-def localize(segs, title, duration, recent_cta=()):
+def localize(segs, title, duration, recent_cta=(), cps=None):
     """-> {"sentences": [...], "cta", "hook", "title", "description", "hashtags", "facts"}
     The narration is written to fill the whole `duration` (seconds) of the video."""
     recent = list(recent_cta)[-6:]
     window = max(4.0, duration - 0.5)
-    target = int(window * CPS)
+    target = int(max(2.0, window - 1.2) * (cps or CPS))     # cps = measured speed of the chosen voice (see dub.calibrate)
     lo, hi = int(target * 0.88), int(target * 1.12)
     items = [{"at": round(s["start"]), "said": s["text"]} for s in segs]
     brief = understand(segs, title) if (os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY")) else {}
@@ -284,6 +287,12 @@ def localize(segs, title, duration, recent_cta=()):
     data["cta"] = str(data.get("cta") or "").strip() or pick_cta(recent)
     hook = str(data.get("hook") or "").strip().strip("\"'«»")
     data["hook"] = (hook if AR.search(hook) and not FOREIGN.search(hook) else random.choice(HOOKS))[:70]
+    thumb = [str(x).strip().strip("\"'«»") for x in (data.get("thumb") or []) if str(x).strip()][:2]
+    if len(thumb) < 2 or any(FOREIGN.search(x) or not AR.search(x) for x in thumb) or sum(len(x.split()) for x in thumb) > 7:
+        words = data["hook"].replace("!", "").replace("؟", "").split()          # no good thumbnail title: split the hook
+        half = max(1, (len(words) + 1) // 2)
+        thumb = [" ".join(words[:half]), " ".join(words[half:])] if len(words) > 1 else [data["hook"], ""]
+    data["thumb"] = thumb
     data["title"] = str(data.get("title") or data["hook"]).strip()[:65]
     data["description"] = str(data.get("description") or "").strip()
     data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
