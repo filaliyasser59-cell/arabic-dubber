@@ -7,9 +7,7 @@ from utils import ROOT, WORK, log, probe, read_json, retry, ytdlp_opts
 
 MAX_SECONDS = float(os.getenv("MAX_SECONDS", "175"))   # keeps the result inside the 3-minute Shorts limit
 MIN_SECONDS = 8
-SORT = ["res:1080", "vcodec:h264", "acodec:aac"]       # prefer <=1080p H.264; no strict -f filter that can fail
-# Download attempts: 1) cookies + clients with PO tokens  2) no cookies (a bad cookie file must not block us)
-# 3) cookies + TV / Safari-HLS clients
+# Download attempts: 1) cookies + clients with PO tokens  2) no cookies  3) cookies + TV / Safari-HLS clients
 STRATEGIES = [dict(), dict(use_cookies=False), dict(clients=("tv", "web_safari"))]
 DOWNLOADS = WORK / "downloads"
 INBOX = ROOT / "inbox"                                  # video files you upload yourself (no YouTube needed)
@@ -106,8 +104,13 @@ def download(video):
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
 
     def _go(attempt):
-        opts = ytdlp_opts(**STRATEGIES[attempt % len(STRATEGIES)], format_sort=SORT, merge_output_format="mp4",
-                          noplaylist=True, outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), concurrent_fragment_downloads=4)
+        # التعديل هنا: استخدمنا format بدلاً من format_sort لضمان عدم فشل التحميل
+        opts = ytdlp_opts(**STRATEGIES[attempt % len(STRATEGIES)], 
+                          format="bv*[height<=1080]+ba/b[height<=1080]/b", 
+                          merge_output_format="mp4",
+                          noplaylist=True, 
+                          outtmpl=str(DOWNLOADS / "%(id)s.%(ext)s"), 
+                          concurrent_fragment_downloads=4)
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(video["url"], download=True)
 
