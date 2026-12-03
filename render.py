@@ -16,12 +16,29 @@ PUNCT = "\u060c,.\u061f?!:\u061b"
 FONT_URL = "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo-Bold.ttf"
 
 def pick_font():
-    fd = ASSETS / "fonts"; fd.mkdir(parents=True, exist_ok=True)
+    fd = ASSETS / "fonts"
+    fd.mkdir(parents=True, exist_ok=True)
     p = fd / "Cairo-Bold.ttf"
+    
+    # 1. محاولة تحميل خط Cairo
     if not p.exists():
         try:
-            r = requests.get(FONT_URL, timeout=30); r.raise_for_status(); p.write_bytes(r.content)
-        except Exception: raise RuntimeError("Could not download Cairo font")
+            # إضافة User-Agent لتجنب حظر التحميل من GitHub
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+            r = requests.get(FONT_URL, headers=headers, timeout=30)
+            r.raise_for_status()
+            p.write_bytes(r.content)
+        except Exception as e:
+            log.warning("Could not download Cairo font (%s) - falling back to system font", str(e)[:100])
+            # 2. الخطة البديلة: استخدام خط عربي مثبت مسبقاً على السيرفر
+            for sys_font in ["/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf", 
+                             "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf",
+                             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]:
+                if os.path.exists(sys_font):
+                    log.info("Using system fallback font: %s", sys_font)
+                    return Path(sys_font)
+            raise RuntimeError("No Arabic font found and download failed.")
+    
     return p
 
 def font_names(path):
@@ -128,7 +145,6 @@ def build(job, out_dir):
     b_in, b_fx, cur = [], [], "dim"
     if LOGO_FILE.exists():
         cx, cy, dia = LOGO_POS; aw, ah = make_avatar(LOGO_FILE, work / "avatar.png", int(dia * W))
-        # إضافة اللوجو كمدخل والاحتفاظ به حتى النهاية
         b_in.append(abspath(work / "avatar.png"))
         b_fx.append(f"[dim][{5}:v]overlay=x={int(cx*W - aw/2)}:y={int(cy*H - ah/2)}[lg]")
         cur = "lg"
