@@ -66,6 +66,22 @@ def split_long(segs, max_len=8.0):
     return out
 
 
+def merge_beats(segs, min_len=2.6, max_len=7.0, max_gap=0.7):
+    """Join tiny neighbouring pieces into beats of about 3-7 s: the script is then written as flowing sentences
+    instead of fragments, and each Arabic line has enough time to sound natural."""
+    out = []
+    for s in segs:
+        if out and (out[-1]["end"] - out[-1]["start"] < min_len) and s["start"] - out[-1]["end"] <= max_gap \
+                and s["end"] - out[-1]["start"] <= max_len:
+            out[-1] = {"start": out[-1]["start"], "end": s["end"], "text": out[-1]["text"] + " " + s["text"]}
+        else:
+            out.append(dict(s))
+    if len(out) > 1 and out[-1]["end"] - out[-1]["start"] < 1.2 and out[-1]["start"] - out[-2]["end"] <= max_gap:
+        out[-2] = {"start": out[-2]["start"], "end": out[-1]["end"], "text": out[-2]["text"] + " " + out[-1]["text"]}
+        out.pop()
+    return out
+
+
 def transcribe(video, work):
     audio = extract_audio(video, work / "audio.mp3")
     try:
@@ -75,8 +91,8 @@ def transcribe(video, work):
             raise
         log.warning("Groq failed (%s) - using local faster-whisper", str(e)[:120])
         segs = _local(audio)
-    segs = split_long(tidy(segs))
+    segs = merge_beats(split_long(tidy(segs)))
     if not segs or sum(s["end"] - s["start"] for s in segs) < 3:
         raise RuntimeError("no speech detected in the video")
-    log.info("%d Hindi segments, %.0f s of speech", len(segs), sum(s["end"] - s["start"] for s in segs))
+    log.info("%d speech beats, %.0f s of speech", len(segs), sum(s["end"] - s["start"] for s in segs))
     return segs
