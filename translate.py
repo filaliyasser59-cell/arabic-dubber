@@ -1,4 +1,4 @@
-"""Step 3: understand the foreign video, then WRITE a fresh Arabic narration in MSA (Fusha)."""
+"""Step 3: understand the foreign video, then WRITE a professional Arabic narration."""
 import json
 import os
 import random
@@ -16,14 +16,17 @@ OUTROS = ["إذا أعجبك الفيديو، لا تنسَ الاشتراك و�
 
 SYSTEM = "You are a senior Arabic scriptwriter for viral short videos. You answer with one valid JSON object and nothing else."
 
-# التعليمات الجديدة الصارمة
-WRITE_PROMPT = """Write a short Arabic voice-over for a video. This is NOT a translation.
-**CRITICAL RULE: YOU MUST USE MODERN STANDARD ARABIC (اللغة العربية الفصحى) ONLY.**
-**STRICTLY FORBIDDEN: Do NOT use any colloquial words, dialects, or slang (لا تستخدم أي عامية أو دارجة مثل: اللي، عشان، بتاع، حاجة، كده). Use words like: الذي، لكي، خاص بـ، شيء، هكذا.**
-STYLE: Simple, clear, and engaging Fusha. One story with rhythm. Keep all facts. No English letters. Write numbers as words.
-"hook": an Arabic hook in Fusha (max 6 words). "title": Arabic in Fusha (max 60 chars). "description": 2 sentences. "hashtags": 5 words.
+WRITE_PROMPT = """Write a professional Arabic voice-over script for a video based on these facts.
+Your goal is to tell a STORY in clear, engaging Modern Standard Arabic (Fusha), NOT a literal translation.
+**CRITICAL RULE 1: YOU MUST USE MODERN STANDARD ARABIC (الفصحى) ONLY. NO DIALECTS (لا عامية).**
+**CRITICAL RULE 2: Do NOT invent facts. Only use the information provided below.**
+**CRITICAL RULE 3: Ensure the script covers the whole video without being too fast or too slow.**
+"hook": A strong Arabic hook (max 6 words).
+"title": Arabic title (max 60 chars).
+"description": Two Arabic sentences.
+"hashtags": 5 words without '#'.
 Return ONLY JSON: {{"lines": ["...", "..."], "hook": "...", "title": "...", "description": "...", "hashtags": ["..."]}}
-Ensure "lines" has exactly {num_lines} items. Here are the original beats:
+Ensure "lines" has exactly {num_lines} items. Here are the facts from the original video:
 BEATS:
 """
 
@@ -58,7 +61,7 @@ def localize(segs, title):
     items = [{"i": i, "said": s["text"]} for i, s in enumerate(segs)]
     prompt = WRITE_PROMPT.format(num_lines=len(segs)) + json.dumps(items, ensure_ascii=False)
     
-    log.info("Asking Groq LLM to write the script in MSA (Fusha)...")
+    log.info("Asking Groq LLM to write the MSA script...")
     data = _call(prompt, 0.7)
         
     data["lines"] = [str(x).strip() for x in data.get("lines", [])]
@@ -71,5 +74,5 @@ def localize(segs, title):
     data["description"] = str(data.get("description") or "").strip()
     data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
     
-    log.info("Groq LLM successfully generated the Arabic MSA script.")
+    log.info("Groq LLM successfully generated the script.")
     return data
