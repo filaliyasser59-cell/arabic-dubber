@@ -40,30 +40,27 @@ def wipe_cookies():
 
 def load_history():
     h = read_json(HISTORY, {}) or {}
-    for k, v in (("processed", {}), ("channel_last_used", {}), ("failed", {}), ("counter", 0)):
+    for k, v in (("processed", {}), ("channel_last_used", {}), ("failed", {}), ("counter", 0), ("recent_cta", [])):
         h.setdefault(k, v)
     return h
 
 
 def process(ch, v, hist):
-    """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
+    """Download -> transcribe -> write script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
-    tr = translate.localize(segs, dv["title"], bonus=os.getenv("EXTRA_FACT") == "1")
-    lines, dsegs = list(tr["lines"]), list(segs)
-    if tr["bonus"]:  # optional extra fact, spoken after the original content (review it before publishing!)
-        t0 = segs[-1]["end"] + 0.4
-        dsegs.append({"start": t0, "end": t0 + max(3.0, len(tr["bonus"]) / translate.CPS)})
-        lines.append("معلومة إضافية: " + tr["bonus"])
-    timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
-    job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
-           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", "end_text": END_TEXT,
+    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []))
+    voice = dub.build_voice(tr["sentences"], tr["cta"], dv["duration"], WORK / "voice.wav", WORK)
+    job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "timeline": voice["timeline"], "cta": voice["cta"],
+           "body_end": voice["body_end"], "end_len": voice["end_len"],
+           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "",
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
     meta = upload.build_metadata(tr, END_TEXT)
-    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"], "facts": tr.get("facts", [])})
-    write_json(OUT / "transcript.json", [{"hindi": s["text"], "arabic": l} for s, l in zip(segs, tr["lines"])])
+    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "cta": tr["cta"], "facts": tr.get("facts", [])})
+    write_json(OUT / "transcript.json", {"original": [s["text"] for s in segs], "arabic": tr["sentences"], "cta": tr["cta"]})
+    hist["recent_cta"] = (hist.get("recent_cta", []) + [tr["cta"]])[-8:]
     return res, meta
 
 
