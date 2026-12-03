@@ -45,15 +45,14 @@ def process(ch, v, hist):
     """Download -> transcribe -> translate -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
-    tr = translate.localize(segs, dv["title"], bonus=os.getenv("EXTRA_FACT") == "1")
+    
+    # تم إزالة الخيار bonus هنا لأنه لم يعد مستخدماً في translate.py الجديد
+    tr = translate.localize(segs, dv["title"])
     lines, dsegs = list(tr["lines"]), list(segs)
-    if tr["bonus"]:  # optional extra fact, spoken after the original content (review it before publishing!)
-        t0 = segs[-1]["end"] + 0.4
-        dsegs.append({"start": t0, "end": t0 + max(3.0, len(tr["bonus"]) / translate.CPS)})
-        lines.append("معلومة إضافية: " + tr["bonus"])
+    
     timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
     
-    # هنا تم التعديل لاستخدام جملة النهاية العشوائية من translate.py
+    # هنا نستخدم جملة النهاية العشوائية من translate.py
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
            "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", 
            "end_text": tr.get("end_text", END_TEXT), 
@@ -61,8 +60,8 @@ def process(ch, v, hist):
            "brand": os.getenv("BRAND", "")}
            
     res = render.build(job, OUT)
-    meta = upload.build_metadata(tr, END_TEXT)
-    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"], "facts": tr.get("facts", [])})
+    meta = upload.build_metadata(tr, tr.get("end_text", END_TEXT))
+    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "facts": tr.get("facts", [])})
     write_json(OUT / "transcript.json", [{"hindi": s["text"], "arabic": l} for s, l in zip(segs, tr["lines"])])
     return res, meta
 
