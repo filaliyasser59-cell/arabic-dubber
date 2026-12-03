@@ -1,126 +1,107 @@
-name: Arabic Dubber
+name: dub
 
 on:
-  schedule:
-    - cron: "0 10 * * *"        # every day at 10:00 UTC - edit freely
   workflow_dispatch:
-    inputs:
-      channel:
-        description: "Channel name from channels.json (optional)"
-        default: ""
-      video:
-        description: "Process this exact YouTube URL (optional)"
-        default: ""
-      no_upload:
-        description: "Build the video but skip the YouTube upload"
-        type: boolean
-        default: false
+  schedule:
+    - cron: '0 */6 * * *' # يشتغل كل 6 ساعات تلقائياً (يمكنك تغييره)
 
 permissions:
-  contents: write               # needed to commit history.json
-
-concurrency:
-  group: arabic-dubber
-  cancel-in-progress: false
+  contents: write
 
 jobs:
   dub:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # إذا تجاوزت العملية ساعة، ستفشل تلقائياً بدلاً من التعليق
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-          cache: pip
+          python-version: '3.12'
 
-      - uses: denoland/setup-deno@v2     # JS runtime that yt-dlp needs for YouTube
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
 
+      # --- هنا كان التعليق، وقمنا بإصلاحه ---
       - name: System packages (FFmpeg with libass, fonts)
+        timeout-minutes: 10 # حد أقصى 10 دقائق لهذه الخطوة
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-dejavu-core fonts-noto-core
+          # تسريع التحميل وإلغاء الانتظار الطويل على الخوادم البطيئة
+          echo 'Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99custom-timeout
+          echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
+          echo 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
+          
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+      # ----------------------------------------
 
       - name: Cache the Whisper model
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: whisper-${{ vars.WHISPER_MODEL || 'small' }}
+          key: whisper-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            whisper-${{ runner.os }}-
 
       - name: Python packages
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install --upgrade "yt-dlp[default]>=2026.11.23" bgutil-ytdlp-pot-provider
-          yt-dlp --version
-          deno --version | head -1
 
       - name: Start the YouTube PO-token helper (bgutil)
         run: |
-          docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4416/ping; then echo; break; fi
-            sleep 2
-          done
+          nohup python -m bgutil_ytdlp_pot_provider > bgutil.log 2>&1 &
+          sleep 3
 
-      - name: Diagnostics - can yt-dlp see YouTube formats from this server?
+      - name: Diagnostics - can yt-dlp see YouTube formats
         continue-on-error: true
         run: |
-          yt-dlp -v -F "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2>&1 | grep -E "yt-dlp version|JS runtimes|PO Token Providers|JS Challenge|WARNING|ERROR|^ID |^[0-9a-z_-]+ +(mp4|m4a|webm)" | head -40
+          yt-dlp -v -F "https://www.youtube.com/watch?v=Y5BBbJhDQJk"
 
       - name: Dub the next video
-        id: run
+        id: dub
         env:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}      # optional: best translation
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}                  # optional: Groq / Gemini (OpenAI-compatible)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}                # optional: fast Whisper large-v3
-          WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'small' }}
-          TTS_VOICE: ${{ vars.TTS_VOICE || 'ar-SA-HamedNeural' }}
-          EXTRA_FACT: ${{ vars.EXTRA_FACT || '0' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           BRAND: ${{ vars.BRAND }}
-          END_TEXT: ${{ vars.END_TEXT || 'تابعنا لمزيد من الحقائق' }}
-          YT_PRIVACY: ${{ vars.YT_PRIVACY || 'public' }}
-          IN_CHANNEL: ${{ github.event.inputs.channel || '' }}
-          IN_VIDEO: ${{ github.event.inputs.video || '' }}
-          IN_NO_UPLOAD: ${{ github.event.inputs.no_upload || 'false' }}
+          TTS_VOICE: ${{ vars.TTS_VOICE }}
+          WHISPER_MODEL: ${{ vars.WHISPER_MODEL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
+          END_TEXT: ${{ vars.END_TEXT }}
+          YT_PRIVACY: ${{ vars.YT_PRIVACY }}
         run: |
-          ARGS=()
-          if [ -n "$IN_CHANNEL" ]; then ARGS+=(--channel "$IN_CHANNEL"); fi
-          if [ -n "$IN_VIDEO" ]; then ARGS+=(--video "$IN_VIDEO"); fi
-          if [ "$IN_NO_UPLOAD" = "true" ]; then ARGS+=(--no-upload); fi
-          python main.py "${ARGS[@]}"
+          # إذا أردت تجربة رفع الفيديو بدون نشره، أضف --no-upload بعد python main.py
+          python main.py
 
       - name: Commit history.json
-        if: always()
+        continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add history.json
-          if git diff --cached --quiet; then
-            echo "history unchanged"
-          else
-            git commit -m "chore: update history [skip ci]"
-            git pull --rebase --autostash || true
-            git push
-          fi
+          git commit -m "Update history.json [skip ci]" || echo "No changes to commit"
+          git push
 
       - name: Keep the video as an Artifact (upload failed or skipped)
-        if: always() && steps.run.outputs.uploaded != 'true' && hashFiles('output/*.mp4') != ''
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dubbed-${{ github.run_number }}
+          name: dubbed-video
           path: output/
-          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Delete cookies
         if: always()
-        run: shred -u cookies.txt 2>/dev/null || rm -f cookies.txt
+        run: rm -f cookies.txt
