@@ -40,7 +40,7 @@ def wipe_cookies():
 
 def load_history():
     h = read_json(HISTORY, {}) or {}
-    for k, v in (("processed", {}), ("channel_last_used", {}), ("failed", {}), ("counter", 0), ("recent_cta", [])):
+    for k, v in (("processed", {}), ("channel_last_used", {}), ("failed", {}), ("counter", 0), ("recent_cta", []), ("cps", {})):
         h.setdefault(k, v)
     return h
 
@@ -49,11 +49,15 @@ def process(ch, v, hist):
     """Download -> transcribe -> write script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
     segs = transcribe.transcribe(dv["path"], WORK)
-    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []))
+    cps = dub.calibrate(hist["cps"], WORK)          # how fast the chosen voice speaks -> script of the right length
+    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), cps)
     voice = dub.build_voice(tr["sentences"], tr["cta"], dv["duration"], WORK / "voice.wav", WORK)
+    key = dub.voice_key(voice["provider"])
+    old = hist["cps"].get(key)
+    hist["cps"][key] = round(voice["cps"] if not old else 0.5 * old + 0.5 * voice["cps"], 2)    # keep learning
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "timeline": voice["timeline"], "cta": voice["cta"],
-           "body_end": voice["body_end"], "end_len": voice["end_len"],
-           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "",
+           "body_end": voice["body_end"], "end_len": voice["end_len"], "video_stretch": voice["video_stretch"],
+           "hook": tr["hook"], "thumb": tr["thumb"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "",
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
