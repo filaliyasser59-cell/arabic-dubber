@@ -1,45 +1,28 @@
-"""Step 5: Arabic captions (ASS/libass), hook, end card, music with ducking, loudnorm -> MP4."""
-import glob, os, random, re, shutil
+"""Step 5: Captions, hook, end card, music, logo overlay -> MP4."""
+import os, re, shutil, requests, random
 from pathlib import Path
-import numpy as np, requests
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from utils import ASSETS, ROOT, WORK, log, probe, run
 
 W, H, FPS = 1080, 1920, 30
 END_LEN = 3.5
-YELLOW, WHITE, DARK = "&H0000FFFF", "&H00FFFFFF", "&H00221009" # ASS colors are &HAABBGGRR (Yellow = BGR 00FFFF)
-CAP_Y = int(os.getenv("CAPTION_Y", "1300"))
-MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.30"))
-PRESET = os.getenv("X264_PRESET", "medium")
-RLM = "\u200f"
+YELLOW, WHITE, DARK = "&H0000FFFF", "&H00FFFFFF", "&H00221009"
+CAP_Y = 1300
 LOGO_FILE = ROOT / "logo.png"
 LOGO_POS = (0.917, 0.057, 0.13)
+RLM = "\u200f"
 PUNCT = "\u060c,.\u061f?!:\u061b"
-
-# استخدام خط Cairo بشكل افتراضي
-FONT_URLS = [u for u in [os.getenv("CAPTION_FONT_URL", "").strip()] if u] + [
-    "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo-Bold.ttf",
-    "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 72, 4, 24 # تصغير حجم النص
-
-def _loadable(p):
-    try: ImageFont.truetype(str(p), 20); return True
-    except OSError: return False
+FONT_URL = "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo-Bold.ttf"
 
 def pick_font():
     fd = ASSETS / "fonts"; fd.mkdir(parents=True, exist_ok=True)
-    for url in FONT_URLS:
-        p = fd / url.rsplit("/", 1)[1]
-        if not p.exists():
-            try:
-                r = requests.get(url, timeout=30); r.raise_for_status(); p.write_bytes(r.content)
-            except Exception as e:
-                log.warning("font download failed (%s)", str(e)[:100]); continue
-        if _loadable(p): return p
-    for pat in ("/usr/share/fonts/**/NotoKufiArabic*", "/usr/share/fonts/**/NotoSansArabic*Bold*"):
-        for g in sorted(glob.glob(pat, recursive=True)):
-            if _loadable(g): return Path(g)
-    raise RuntimeError("no Arabic font found")
+    p = fd / "Cairo-Bold.ttf"
+    if not p.exists():
+        try:
+            r = requests.get(FONT_URL, timeout=30); r.raise_for_status(); p.write_bytes(r.content)
+        except Exception: raise RuntimeError("Could not download Cairo font")
+    return p
 
 def font_names(path):
     fam, style = ImageFont.truetype(str(path), 20).getname()
@@ -52,7 +35,7 @@ def ass_time(t):
 def clean(s): return re.sub(r"[{}\\]", " ", s).replace("\n", " ").strip()
 def rtl(text): return RLM + clean(text) + RLM
 
-def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTERS):
+def caption_events(timeline, max_words=4, max_letters=24):
     ev = []
     for seg in timeline:
         words = clean(seg["text"]).split()
@@ -75,66 +58,43 @@ def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTER
                 ev.append((spans[ch[0]][0], spans[ch[-1]][1], [(words[k], spans[k][1] - spans[k][0]) for k in ch]))
     return ev
 
-def caption_size(words):
-    letters = sum(len(w) for w, _ in words); need = letters * 0.52 + (len(words) - 1) * 0.25
-    return int(max(50, min(CAP_FS, 900 / max(need, 1))))
-
 def ass_header(font):
     fn, b = font_names(font)
     def st(name, size, c1, outc, back, border, outline, shadow, align, mh=80, mv=60):
-        return (f"Style: {name},{fn},{size},{c1},{c1},{outc},{back},{b},0,0,0,100,100,0,0,{border},{outline},"
-                f"{shadow},{align},{mh},{mh},{mv},1")
-    return "\n".join([
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "ScaledBorderAndShadow: yes",
-        "", "[V4+ Styles]", "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        st("Cap", CAP_FS, YELLOW, DARK, "&H80000000", 1, 6, 3, 2, 90), # لون أصفر
+        return f"Style: {name},{fn},{size},{c1},{c1},{outc},{back},{b},0,0,0,100,100,0,0,{border},{outline},{shadow},{align},{mh},{mh},{mv},1"
+    return "\n".join(["[Script Info]","ScriptType: v4.00+",f"PlayResX: {W}",f"PlayResY: {H}","WrapStyle: 0","ScaledBorderAndShadow: yes","","[V4+ Styles]","Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        st("Cap", 72, YELLOW, DARK, "&H80000000", 1, 6, 3, 2, 90),
         st("Hook", 100, WHITE, DARK, "&H80000000", 1, 8, 4, 5),
-        st("End", 65, YELLOW, DARK, "&H80000000", 1, 5, 3, 5, 0, 0), # نص النهاية أصفر
+        st("End", 65, YELLOW, DARK, "&H80000000", 1, 5, 3, 5, 0, 0),
         st("Brand", 44, WHITE, DARK, "&H80000000", 1, 5, 0, 9, 0, 0),
-        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
+        "","[Events]","Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
 
 def dlg(start, end, style, text, layer=0):
     return f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},{style},,0,0,0,,{text}"
 
-def brand_line(job, T):
-    if not job.get("brand"): return ""
-    return dlg(0, T, "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3)
-
 def make_ass(font, job, T):
     out = [ass_header(font)]
-    # النص الأساسي (أصفر، مع تأثير ظهور واختفاء ناعم)
     for s, e, words in caption_events(job["timeline"]):
         text = " ".join([w for w, _ in words])
-        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs{caption_size(words)}\\fad(50,50)}}{rtl(text)}", 1))
-    out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}{rtl(job['hook'])}", 2))
-    out.append(brand_line(job, T))
-
-    # نص النهاية فقط (بدون أزرار)
+        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs72\\fad(50,50)}}{rtl(text)}", 1))
+    out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)}}{rtl(job['hook'])}", 2))
+    if job.get("brand"): out.append(dlg(0, T, "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3))
     t0 = T - END_LEN + 0.2
     out.append(dlg(t0, T, "End", f"{{\\an5\\pos(540,1000)\\fad(250,0)}}{rtl(job['end_text'])}", 4))
-    return "\n".join(x for x in out if x) + "\n"
-
-def make_thumb_ass(font, job):
-    return "\n".join(x for x in [ass_header(font), dlg(0, 5, "Hook", f"{{\\an5\\pos(540,520)\\fs132}}{rtl(job['hook'])}", 1), brand_line(job, 5)] if x) + "\n"
+    return "\n".join(out) + "\n"
 
 def make_music(path, secs=32):
     root = "if(lt(mod(t,16),4),55,if(lt(mod(t,16),8),43.65,if(lt(mod(t,16),12),65.41,49)))"; env = "sin(PI*mod(t,4)/4)"
-    expr = ("0.30*sin(2*PI*(50*mod(t,0.6)+3.75*(1-exp(-40*mod(t,0.6)))))*exp(-9*mod(t,0.6))"
-            "+0.04*(random(0)*2-1)*exp(-70*mod(t+0.3,0.6))"
-            f"+0.20*sin(2*PI*{root}*t)*{env}+0.09*(sin(2*PI*{root}*2*t)+0.7*sin(2*PI*{root}*3*t))*{env}")
+    expr = f"0.30*sin(2*PI*(50*mod(t,0.6)+3.75*(1-exp(-40*mod(t,0.6)))))*exp(-9*mod(t,0.6))+0.04*(random(0)*2-1)*exp(-70*mod(t+0.3,0.6))+0.20*sin(2*PI*{root}*t)*{env}+0.09*(sin(2*PI*{root}*2*t)+0.7*sin(2*PI*{root}*3*t))*{env}"
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=48000:d={secs}", "-af", "lowpass=f=9000,pan=stereo|c0=c0|c1=c0,alimiter=limit=0.9", path])
 
 def make_sfx(path):
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:r=48000:a=0.8",
-         "-f", "lavfi", "-i", "aevalsrc=exprs='0.9*sin(2*PI*(40*t+8.57*(1-exp(-14*t))))*exp(-5*t)':s=48000:d=0.7",
-         "-filter_complex", "[0:a]highpass=f=250,lowpass=f=6500,afade=t=in:d=0.3,afade=t=out:st=0.3:d=0.4[n];[1:a]adelay=delays=250:all=1[b];[n][b]amix=inputs=2:duration=longest:normalize=0,volume=0.9,pan=stereo|c0=c0|c1=c0[a]", "-map", "[a]", "-ar", "48000", path])
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:r=48000:a=0.8", "-f", "lavfi", "-i", "aevalsrc=exprs='0.9*sin(2*PI*(40*t+8.57*(1-exp(-14*t))))*exp(-5*t)':s=48000:d=0.7", "-filter_complex", "[0:a]highpass=f=250,lowpass=f=6500,afade=t=in:d=0.3,afade=t=out:st=0.3:d=0.4[n];[1:a]adelay=delays=250:all=1[b];[n][b]amix=inputs=2:duration=longest:normalize=0,volume=0.9,pan=stereo|c0=c0|c1=c0[a]", "-map", "[a]", "-ar", "48000", path])
 
 def ensure_assets():
     ASSETS.mkdir(exist_ok=True)
-    mine = [str(p) for p in sorted((ASSETS / "music").glob("*")) if p.suffix.lower() in (".mp3", ".m4a", ".wav", ".ogg")]
-    music = random.choice(mine) if mine else str(ASSETS / "generated_music.wav")
-    sfx = str(ASSETS / "whoosh.wav")
-    if not mine and not os.path.exists(music): make_music(music)
+    music = str(ASSETS / "generated_music.wav"); sfx = str(ASSETS / "whoosh.wav")
+    if not os.path.exists(music): make_music(music)
     if not os.path.exists(sfx): make_sfx(sfx)
     return music, sfx
 
@@ -162,30 +122,29 @@ def fit_chain(meta, cover):
 def build(job, out_dir):
     work = WORK / "render"; shutil.rmtree(work, ignore_errors=True); (work / "fonts").mkdir(parents=True); out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     font = pick_font(); shutil.copy(font, work / "fonts" / font.name); meta = probe(job["video"]); T = max(meta["duration"], job["voice_end"] + 0.3) + END_LEN
-    (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8"); (work / "thumb.ass").write_text(make_thumb_ass(font, job), encoding="utf-8")
+    (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8")
     music, sfx = ensure_assets(); parts, last = fit_chain(meta, job.get("cover")); t_end = T - END_LEN
+    
     b_in, b_fx, cur = [], [], "dim"
     if LOGO_FILE.exists():
-        cx, cy, dia = LOGO_POS; aw, ah = make_avatar(LOGO_FILE, work / "avatar.png", int(dia * W)); b_in.append(abspath(work / "avatar.png"))
-        b_fx.append(f"[dim][{5}:v]overlay=x={int(540-aw/2)}:y={int(800-ah/2)}:enable='between(t,{t_end:.3f},{T:.3f})'[lg]"); cur = "lg"
+        cx, cy, dia = LOGO_POS; aw, ah = make_avatar(LOGO_FILE, work / "avatar.png", int(dia * W))
+        # إضافة اللوجو كمدخل والاحتفاظ به حتى النهاية
+        b_in.append(abspath(work / "avatar.png"))
+        b_fx.append(f"[dim][{5}:v]overlay=x={int(cx*W - aw/2)}:y={int(cy*H - ah/2)}[lg]")
+        cur = "lg"
 
     fc = parts + [
         f"[{last}]tpad=stop_mode=clone:stop_duration={T - meta['duration']:.3f},format=yuv420p[t]",
         f"[t][1:v]overlay=x='-W+W*t/{T:.3f}':y=0:shortest=1[bar]",
         f"[bar]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.75:t=fill:enable='between(t,{t_end:.3f},{T:.3f})'[dim]",
-        *b_fx, f"[{cur}]ass=captions.ass:fontsdir=fonts:shaping=complex[v]", # تفعيل shaping=complex
+        *b_fx, f"[{cur}]ass=captions.ass:fontsdir=fonts:shaping=complex[v]",
         "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.09:ratio=3:attack=5:release=120,asplit=2[vo][vs]",
-        f"[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={MUSIC_VOL}[m0]",
+        f"[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume=0.30[m0]",
         "[m0][vs]sidechaincompress=threshold=0.015:ratio=12:attack=15:release=450[md]",
         "[4:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[s1][s2]", "[s1]adelay=delays=150:all=1[d1]",
         f"[s2]adelay=delays={int((t_end + 0.15) * 1000)}:all=1[d2]",
-        f"[vo][md][d1][d2]amix=inputs=4:duration=longest:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,atrim=0:{T:.3f},afade=t=in:d=0.1,afade=t=out:st={T - 0.5:.3f}:d=0.5[a]"] # إضافة dropout_transition
+        f"[vo][md][d1][d2]amix=inputs=4:duration=longest:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,atrim=0:{T:.3f},afade=t=in:d=0.1,afade=t=out:st={T - 0.5:.3f}:d=0.5[a]"]
 
     out = out_dir / "dubbed.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(job["video"]), "-f", "lavfi", "-i", f"color=c=0xFFC400:s={W}x12:r={FPS}:d={T:.3f}", "-i", abspath(job["voice"]), "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for p in b_in for x in ("-i", p)], "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{T:.3f}", "-c:v", "libx264", "-preset", PRESET, "-crf", "19", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
-
-    thumb = out_dir / "thumbnail.jpg"; parts, last = fit_chain(meta, job.get("cover")); t_in, t_fx, cur = [], [], "th"
-    if LOGO_FILE.exists(): t_in.append(abspath(work / "avatar.png")); t_fx.append(f"[th][{1}:v]overlay=x={int(540-aw/2)}:y={int(800-ah/2)}[lg]"); cur = "lg"
-    th_fc = parts + [f"[{last}]eq=brightness=-0.12,drawbox=x=0:y=0:w=iw:h=ih*0.5:color=black@0.35:t=fill[th]", *t_fx, f"[{cur}]ass=thumb.ass:fontsdir=fonts:shaping=complex[v]"]
-    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{min(meta['duration'] * 0.35, meta['duration'] - 0.2):.2f}", "-i", abspath(job["video"]), *[x for p in t_in for x in ("-i", p)], "-filter_complex", ";".join(th_fc), "-map", "[v]", "-frames:v", "1", "-q:v", "2", abspath(thumb)], cwd=work)
-    return {"video": str(out), "thumb": str(thumb), "duration": probe(out)["duration"]}
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(job["video"]), "-f", "lavfi", "-i", f"color=c=0xFFC400:s={W}x12:r={FPS}:d={T:.3f}", "-i", abspath(job["voice"]), "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for p in b_in for x in ("-i", p)], "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{T:.3f}", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
+    return {"video": str(out), "thumb": "", "duration": probe(out)["duration"]}
