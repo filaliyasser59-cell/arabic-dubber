@@ -1,4 +1,4 @@
-"""Step 4: Arabic MSA voice-over using Groq TTS (primary), VoiceRSS (fallback), strict non-overlap."""
+"""Step 4: Arabic MSA voice-over using Groq TTS, strict non-overlap."""
 import os
 import wave
 import requests
@@ -6,16 +6,13 @@ import numpy as np
 from utils import log, retry, run
 
 SR = 48000
-# الصوت الافتراضي هو "noura" (فصحى سعودية) في Groq، ويمكنك تغييره إلى "fahad"
-GROQ_VOICE = os.getenv("GROQ_TTS_VOICE", "noura") 
+GROQ_VOICE = os.getenv("GROQ_TTS_VOICE", "fahad") 
 MAX_TEMPO = 1.35
 
 def synth_segment(text, out):
-    """توليد الصوت عبر Groq أولاً، ثم VoiceRSS كاحتياطي."""
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     voicerss_key = os.getenv("VOICERSS_API_KEY", "").strip()
 
-    # 1. المحاولة عبر Groq Orpheus
     if groq_key:
         try:
             url = "https://api.groq.com/openai/v1/audio/speech"
@@ -29,7 +26,6 @@ def synth_segment(text, out):
         except Exception as e:
             log.warning("Groq TTS failed (%s) - trying VoiceRSS", str(e)[:120])
 
-    # 2. المحاولة عبر VoiceRSS
     if voicerss_key:
         try:
             url = f"https://api.voicerss.org/?key={voicerss_key}&hl=ar-sa&c=WAV&f=48khz_16bit_mono&src={requests.utils.quote(text)}"
@@ -41,7 +37,6 @@ def synth_segment(text, out):
         except Exception as e:
             log.warning("VoiceRSS failed (%s) - falling back to gTTS", str(e)[:120])
 
-    # 3. الخيار الأخير: gTTS (قد يكون روبوتياً، لكنه يضمن وجود صوت)
     from gtts import gTTS
     gTTS(text=text, lang="ar").save(str(out))
 
@@ -75,7 +70,7 @@ def build_voice(segs, lines, out_wav, work):
     total_dur = max(s["end"] for s in segs) + 90
     buf = np.zeros(int(total_dur * SR), dtype=np.float32)
     timeline, tempos = [], []
-    last_end = 0.0  # منع التداخل
+    last_end = 0.0
 
     for k, (i, mp3, x) in enumerate(clips):
         s, e = segs[i]["start"], segs[i]["end"]
