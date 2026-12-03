@@ -113,10 +113,16 @@
       "date": "2026-12-03T23:28:47+00:00",
       "title": "This Bench Is Built Different 😱",
       "youtube": null
+    },
+    "TrUWIB_v4KA": {
+      "channel": "Dastan",
+      "date": "2026-12-03T23:43:30+00:00",
+      "title": "Nobody Expected This Smart Pool Hack 😨",
+      "youtube": null
     }
   },
   "channel_last_used": {
-    "Dastan": "2026-12-03T23:28:47+00:00"
+    "Dastan": "2026-12-03T23:43:30+00:00"
   },
   "failed": {
     "eAHxurpY6Hs": 2,
@@ -129,17 +135,18 @@
     "nGrun9cLZu8": 2,
     "FoSQRZdx4kg": 2
   },
-  "counter": 19,
+  "counter": 20,
   "recent_cta": [
     "?هل تريد معرفة أسرار أخرى اشترك الآن وتابعنا",
     "?هل استمتعت بالغوص الآن، اشترك لمزيد من الأسرار",
     "إذا عجبك الشرح، اضغط اشترك وضحكنا معاً!",
     "شكراً لمشاهدتك، اضغط زر الاشتراك وضع إعجاباً ليصلك المزيد من الأسرار.",
-    "لا تذهب قبل أن تضغط لايك وتشترك، فأمامنا الكثير من الحقائق المدهشة."
+    "لا تذهب قبل أن تضغط لايك وتشترك، فأمامنا الكثير من الحقائق المدهشة.",
+    "إذا أعجبك الفضل، اضغط لايك واشترك لتصلك المزيد من الحيل!"
   ],
   "cps": {
     "groq:canopylabs/orpheus-arabic-saudi:fahad": 10.46,
-    "groq:canopylabs/orpheus-arabic-saudi:abdullah": 13.19,
+    "groq:canopylabs/orpheus-arabic-saudi:abdullah": 13.49,
     "groq:canopylabs/orpheus-arabic-saudi:sultan": 9.8
   }
 }
