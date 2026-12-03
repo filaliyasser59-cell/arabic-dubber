@@ -8,37 +8,26 @@ from utils import ASSETS, ROOT, WORK, log, probe, run
 W, H, FPS = 1080, 1920, 30
 END_LEN = 3.5
 YELLOW, WHITE, DARK = "&H0000FFFF", "&H00FFFFFF", "&H00221009"
-CAP_Y = 1300
+CAP_Y = 1250  # رفع النص قليلاً ليكون في المنتصف
 LOGO_FILE = ROOT / "logo.png"
 LOGO_POS = (0.917, 0.057, 0.13)
 RLM = "\u200f"
 PUNCT = "\u060c,.\u061f?!:\u061b"
-FONT_URL = "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo-Bold.ttf"
+
+# رابط مباشر ومستقر لخط Cairo
+FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo-Bold.ttf"
 
 def pick_font():
     fd = ASSETS / "fonts"
     fd.mkdir(parents=True, exist_ok=True)
     p = fd / "Cairo-Bold.ttf"
-    
-    # 1. محاولة تحميل خط Cairo
     if not p.exists():
         try:
-            # إضافة User-Agent لتجنب حظر التحميل من GitHub
-            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-            r = requests.get(FONT_URL, headers=headers, timeout=30)
+            r = requests.get(FONT_URL, timeout=30)
             r.raise_for_status()
             p.write_bytes(r.content)
         except Exception as e:
-            log.warning("Could not download Cairo font (%s) - falling back to system font", str(e)[:100])
-            # 2. الخطة البديلة: استخدام خط عربي مثبت مسبقاً على السيرفر
-            for sys_font in ["/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf", 
-                             "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf",
-                             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]:
-                if os.path.exists(sys_font):
-                    log.info("Using system fallback font: %s", sys_font)
-                    return Path(sys_font)
-            raise RuntimeError("No Arabic font found and download failed.")
-    
+            raise RuntimeError(f"Could not download Cairo font: {e}")
     return p
 
 def font_names(path):
@@ -52,7 +41,7 @@ def ass_time(t):
 def clean(s): return re.sub(r"[{}\\]", " ", s).replace("\n", " ").strip()
 def rtl(text): return RLM + clean(text) + RLM
 
-def caption_events(timeline, max_words=4, max_letters=24):
+def caption_events(timeline, max_words=4, max_letters=20):
     ev = []
     for seg in timeline:
         words = clean(seg["text"]).split()
@@ -80,9 +69,10 @@ def ass_header(font):
     def st(name, size, c1, outc, back, border, outline, shadow, align, mh=80, mv=60):
         return f"Style: {name},{fn},{size},{c1},{c1},{outc},{back},{b},0,0,0,100,100,0,0,{border},{outline},{shadow},{align},{mh},{mh},{mv},1"
     return "\n".join(["[Script Info]","ScriptType: v4.00+",f"PlayResX: {W}",f"PlayResY: {H}","WrapStyle: 0","ScaledBorderAndShadow: yes","","[V4+ Styles]","Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        st("Cap", 72, YELLOW, DARK, "&H80000000", 1, 6, 3, 2, 90),
-        st("Hook", 100, WHITE, DARK, "&H80000000", 1, 8, 4, 5),
-        st("End", 65, YELLOW, DARK, "&H80000000", 1, 5, 3, 5, 0, 0),
+        # تكبير الخط الأساسي إلى 95
+        st("Cap", 95, YELLOW, DARK, "&H80000000", 1, 8, 4, 2, 90),
+        st("Hook", 110, WHITE, DARK, "&H80000000", 1, 10, 5, 5),
+        st("End", 75, YELLOW, DARK, "&H80000000", 1, 8, 4, 5, 0, 0),
         st("Brand", 44, WHITE, DARK, "&H80000000", 1, 5, 0, 9, 0, 0),
         "","[Events]","Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
 
@@ -93,12 +83,15 @@ def make_ass(font, job, T):
     out = [ass_header(font)]
     for s, e, words in caption_events(job["timeline"]):
         text = " ".join([w for w, _ in words])
-        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs72\\fad(50,50)}}{rtl(text)}", 1))
+        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fad(50,50)}}{rtl(text)}", 1))
     out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)}}{rtl(job['hook'])}", 2))
     if job.get("brand"): out.append(dlg(0, T, "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3))
     t0 = T - END_LEN + 0.2
     out.append(dlg(t0, T, "End", f"{{\\an5\\pos(540,1000)\\fad(250,0)}}{rtl(job['end_text'])}", 4))
     return "\n".join(out) + "\n"
+
+def make_thumb_ass(font, job):
+    return "\n".join(x for x in [ass_header(font), dlg(0, 5, "Hook", f"{{\\an5\\pos(540,520)\\fs132}}{rtl(job['hook'])}", 1)] if x) + "\n"
 
 def make_music(path, secs=32):
     root = "if(lt(mod(t,16),4),55,if(lt(mod(t,16),8),43.65,if(lt(mod(t,16),12),65.41,49)))"; env = "sin(PI*mod(t,4)/4)"
@@ -140,6 +133,8 @@ def build(job, out_dir):
     work = WORK / "render"; shutil.rmtree(work, ignore_errors=True); (work / "fonts").mkdir(parents=True); out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     font = pick_font(); shutil.copy(font, work / "fonts" / font.name); meta = probe(job["video"]); T = max(meta["duration"], job["voice_end"] + 0.3) + END_LEN
     (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8")
+    (work / "thumb.ass").write_text(make_thumb_ass(font, job), encoding="utf-8")
+    
     music, sfx = ensure_assets(); parts, last = fit_chain(meta, job.get("cover")); t_end = T - END_LEN
     
     b_in, b_fx, cur = [], [], "dim"
@@ -163,4 +158,16 @@ def build(job, out_dir):
 
     out = out_dir / "dubbed.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(job["video"]), "-f", "lavfi", "-i", f"color=c=0xFFC400:s={W}x12:r={FPS}:d={T:.3f}", "-i", abspath(job["voice"]), "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for p in b_in for x in ("-i", p)], "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{T:.3f}", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
-    return {"video": str(out), "thumb": "", "duration": probe(out)["duration"]}
+
+    # --- إصلاح الصورة المصغرة: إعادتها للعمل ---
+    thumb = out_dir / "thumbnail.jpg"
+    parts, last = fit_chain(meta, job.get("cover"))
+    t_in, t_fx, cur = [], [], "th"
+    if LOGO_FILE.exists():
+        t_in.append(abspath(work / "avatar.png"))
+        t_fx.append(f"[th][{1}:v]overlay=x={int(cx*W - aw/2)}:y={int(cy*H - ah/2)}[lg]")
+        cur = "lg"
+    th_fc = parts + [f"[{last}]eq=brightness=-0.12,drawbox=x=0:y=0:w=iw:h=ih*0.5:color=black@0.35:t=fill[th]", *t_fx, f"[{cur}]ass=thumb.ass:fontsdir=fonts:shaping=complex[v]"]
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{min(meta['duration'] * 0.35, meta['duration'] - 0.2):.2f}", "-i", abspath(job["video"]), *[x for p in t_in for x in ("-i", p)], "-filter_complex", ";".join(th_fc), "-map", "[v]", "-frames:v", "1", "-q:v", "2", abspath(thumb)], cwd=work)
+
+    return {"video": str(out), "thumb": str(thumb), "duration": probe(out)["duration"]}
