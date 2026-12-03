@@ -11,12 +11,13 @@ SR = 48000
 VOICE = os.getenv("TTS_VOICE", "ar-SA-HamedNeural")      # ar-EG-ShakirNeural, ar-AE-HamdanNeural, ar-SA-ZariyahNeural...
 MAX_TEMPO = float(os.getenv("MAX_TEMPO", "1.35"))
 
-
 def synth_segment(text, out):
-    """Free Microsoft neural voices through edge-tts; falls back to Google TTS. Writes an mp3 file."""
+    """Free Microsoft neural voices through edge-tts; falls back to Google TTS."""
     def _edge(_attempt):
         import edge_tts
-        asyncio.run(edge_tts.Communicate(text, VOICE, rate=os.getenv("TTS_RATE", "+0%")).save(str(out)))
+        # زيادة السرعة الافتراضية لـ 15% ليكون الصوت بشرياً وحيوياً
+        rate = os.getenv("TTS_RATE", "+15%")
+        asyncio.run(edge_tts.Communicate(text, VOICE, rate=rate).save(str(out)))
         if not out.exists() or out.stat().st_size < 500:
             raise RuntimeError("empty edge-tts audio")
 
@@ -27,13 +28,11 @@ def synth_segment(text, out):
         from gtts import gTTS
         gTTS(text=text, lang="ar").save(str(out))
 
-
 def load_pcm(path, tempo=1.0):
     """Decode to mono float32 at 48 kHz, optionally speeding up (pitch preserved)."""
     af = (f"atempo={tempo:.4f}," if tempo > 1.01 else "") + "aresample=48000"
     raw = run(["ffmpeg", "-v", "error", "-i", path, "-af", af, "-ac", "1", "-f", "s16le", "-"]).stdout
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-
 
 def trim_silence(x, thr=0.01, keep=0.04):
     idx = np.flatnonzero(np.abs(x) > thr)
@@ -41,7 +40,6 @@ def trim_silence(x, thr=0.01, keep=0.04):
         return x
     k = int(keep * SR)
     return x[max(0, idx[0] - k):idx[-1] + k]
-
 
 def build_voice(segs, lines, out_wav, work):
     """segs: Hindi segments [{start, end}], lines: Arabic text per segment -> (timeline, voice_end)."""
@@ -54,7 +52,6 @@ def build_voice(segs, lines, out_wav, work):
     if not clips:
         raise RuntimeError("no Arabic speech was produced")
     
-    # زيادة حجم المخزن المؤقت لاستيعاب أي تداخل في الصوت
     buf = np.zeros(int((max(s["end"] for s in segs) + 90) * SR), dtype=np.float32)
     timeline, tempos = [], []
     
@@ -67,7 +64,6 @@ def build_voice(segs, lines, out_wav, work):
         if tempo > 1.01:
             x = trim_silence(load_pcm(mp3, tempo))
         
-        # التعديل هنا: إجبار الصوت على البدء في نفس توقيت الفيديو الأصلي (s) وليس متأخراً
         start = s 
         a = int(start * SR)
         n = min(len(x), len(buf) - a)
@@ -76,7 +72,6 @@ def build_voice(segs, lines, out_wav, work):
         timeline.append({"text": lines[i].strip(), "start": start, "end": start + n / SR})
         tempos.append(tempo)
     
-    # الحفاظ على الصوت طبيعياً
     buf *= 0.7 / (float(np.abs(buf).max()) or 1.0)
     pcm = (np.clip(buf[:int(max(x["end"] for x in timeline) * SR) + SR // 2], -1, 1) * 32767).astype(np.int16)
     
