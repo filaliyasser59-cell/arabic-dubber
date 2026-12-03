@@ -51,15 +51,14 @@ def _call(prompt, temperature):
             raise RuntimeError(f"Anthropic API Error {r.status_code}: {r.text}")
         text = r.json()["content"][0]["text"]
     else:
-        # نجبره على استخدام Groq والموديل الصحيح
+        # استخدام الموديل الجديد والمدعوم من Groq
         url = "https://api.groq.com/openai/v1/chat/completions"
         headers = {"Authorization": "Bearer " + api_key}
-        body = {"model": "llama-3.3-70b-versatile", "temperature": temperature, "max_tokens": 4000,
+        body = {"model": "openai/gpt-oss-120b", "temperature": temperature, "max_tokens": 4000,
                 "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
         
         r = _post(url, headers, {**body, "response_format": {"type": "json_object"}})
         
-        # إذا فشل الطلب، اطبع الخطأ الحقيقي من Groq
         if r.status_code != 200:
             raise RuntimeError(f"Groq API Error {r.status_code}: {r.text}")
             
@@ -77,7 +76,6 @@ def localize(segs, title):
     
     log.info("Asking Groq LLM to write the script...")
     
-    # إذا فشل الذكاء الاصطناعي، سيرفع الخطأ الحقيقي هنا بدلاً من اللجوء لجوجل
     data = _call(prompt, temperature=0.7)
         
     data["lines"] = [str(x).strip() for x in data.get("lines", [])]
