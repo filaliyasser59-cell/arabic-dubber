@@ -1,4 +1,5 @@
-"""Step 5: Arabic karaoke captions (ASS/libass), hook, end card, music with ducking, loudnorm -> MP4."""
+"""Step 5: clean single-colour Arabic captions (ASS/libass), hook, animated like/subscribe end card with your logo,
+music with ducking, loudnorm -> MP4."""
 import glob
 import os
 import random
@@ -13,21 +14,39 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from utils import ASSETS, ROOT, WORK, log, probe, run
 
 W, H, FPS = 1080, 1920, 30
-END_LEN = 2.6                                   # end card length (s)
+
+
+def _ass_color(hex_rgb, default="FFFFFF"):
+    """'RRGGBB' -> ASS '&H00BBGGRR'."""
+    h = re.sub(r"[^0-9A-Fa-f]", "", hex_rgb or "")
+    h = h if len(h) == 6 else default
+    return f"&H00{h[4:6]}{h[2:4]}{h[0:2]}".upper()
+
+
 GOLD, WHITE, DARK = "&H0000C4FF", "&H00FFFFFF", "&H00221009"      # ASS colours are &HAABBGGRR
+CAP_COLOR = _ass_color(os.getenv("CAPTION_COLOR", "FFFFFF"))     # ONE caption colour (change with CAPTION_COLOR=RRGGBB)
 CAP_Y = int(os.getenv("CAPTION_Y", "1290"))     # caption baseline (px from the top)
 MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.30"))
 PRESET = os.getenv("X264_PRESET", "medium")
+CRF = os.getenv("X264_CRF", "16")               # lower = sharper / bigger file (16 is visually lossless for Shorts)
 RLM = "\u200f"                                  # right-to-left mark: keeps punctuation (! ، .) on the correct side
 LOGO_FILE = ROOT / "logo.png"                   # your channel logo (put it in the repo root)
 LOGO_POS = (0.917, 0.057, 0.13)                 # avatar centre x, centre y (fractions) and diameter (fraction of width)
 PUNCT = "\u060c,.\u061f?!:\u061b"
 FONT_URLS = [u for u in [os.getenv("CAPTION_FONT_URL", "").strip()] if u] + [      # first one that downloads wins
+    "https://github.com/google/fonts/raw/main/ofl/cairo/static/Cairo-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 84, 4, 24      # caption font size, words and letters allowed in one caption
+CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 78, 4, 24      # caption font size, words and letters allowed in one caption
+
+# end card layout (pixels on the 1080x1920 canvas)
+LOGO_D, LOGO_CY = 330, 600                      # big logo: diameter, centre y
+ROW_CY, BTN_H = 1000, 130                       # centre y and height of the like / subscribe row
+LIKE_X0, LIKE_W = 120, 310
+SUB_X0, SUB_W = 460, 500
+RED, BLUE, GREY = (236, 28, 52), (62, 166, 255), (74, 74, 78)
 
 
 # ---------------------------------------------------------------- font
@@ -83,91 +102,51 @@ def clean(s):
 
 
 def rtl(text):
-    """Arabic text that always reads right-to-left: the closing RLM keeps the final ! ? . or ، on the LEFT end."""
+    """Arabic text that always reads right-to-left: the RLM marks keep the final ! ? . or ، on the LEFT end."""
     return RLM + clean(text) + RLM
 
 
 def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTERS):
-    """[(start, end, [(word, seconds)])]: balanced chunks that end at punctuation, at most `max_words` words and
-    `max_letters` letters (so a caption always fits on ONE line); each word's time is proportional to its length."""
+    """[(start, end, text)]: balanced chunks that end at punctuation, at most `max_words` words and `max_letters`
+    letters, so a caption always fits on ONE line. A chunk is shown from the moment it starts being spoken until the
+    next one starts (no flicker), its time share is proportional to its length."""
     ev = []
     for seg in timeline:
         words = clean(seg["text"]).split()
         if not words:
             continue
-        wts = [len(w) + 1 + (4 if w[-1] in PUNCT else 0) for w in words]
-        t, spans = seg["start"], []
-        for wt in wts:
-            d = (seg["end"] - seg["start"]) * wt / sum(wts)
-            spans.append((t, t + d))
-            t += d
         clauses, cur = [], []
-        for k, w in enumerate(words):
-            cur.append(k)
+        for w in words:
+            cur.append(w)
             if w[-1] in PUNCT:
                 clauses.append(cur)
                 cur = []
         if cur:
             clauses.append(cur)
+        chunks = []
         for cl in clauses:
-            letters = sum(len(words[k]) for k in cl)
+            letters = sum(len(w) for w in cl)
             parts = min(len(cl), max(-(-len(cl) // max_words), -(-letters // max_letters)))
             base, extra = divmod(len(cl), parts)
             i = 0
             for p in range(parts):
-                ch = cl[i:i + base + (1 if p < extra else 0)]
-                i += len(ch)
-                ev.append((spans[ch[0]][0], spans[ch[-1]][1], [(words[k], spans[k][1] - spans[k][0]) for k in ch]))
+                n = base + (1 if p < extra else 0)
+                chunks.append(cl[i:i + n])
+                i += n
+        wts = [sum(len(w) for w in c) + len(c) + (3 if c[-1][-1] in PUNCT else 0) for c in chunks]
+        t, total = seg["start"], sum(wts)
+        for k, (c, wt) in enumerate(zip(chunks, wts)):
+            d = (seg["end"] - seg["start"]) * wt / total
+            end = seg["end"] + 0.1 if k == len(chunks) - 1 else t + d
+            ev.append((t, end, " ".join(c)))
+            t += d
     return ev
 
 
-def caption_size(words):
+def caption_size(text):
     """Font size that keeps the whole caption inside the screen (about 0.52 em per Arabic letter)."""
-    letters = sum(len(w) for w, _ in words)
-    need = letters * 0.52 + (len(words) - 1) * 0.25
-    return int(max(60, min(CAP_FS, 960 / max(need, 1))))
-
-
-def runs_visual(font, work):
-    """True when libass lays the colour-tagged parts of one line out left-to-right in the order they are written
-    (this is the case with the FFmpeg/libass shipped in Ubuntu, and it is what made the captions come out reversed).
-    Measured once with a one-frame test render, so it keeps working if a newer libass fixes the behaviour.
-    Override with CAPTION_RUNS=visual|logical."""
-    mode = os.getenv("CAPTION_RUNS", "auto").lower()
-    if mode in ("visual", "logical"):
-        return mode == "visual"
-    try:
-        probe_line = (f"{{\\an5\\pos({W // 2},{H // 2})\\1c&H0000C4FF&}}\u0648\u0627\u062d\u062f{RLM} "
-                      f"{{\\1c&H00FFFFFF&}}\u0627\u062b\u0646\u0627\u0646{RLM}")
-        (work / "probe.ass").write_text(ass_header(font) + "\n" + dlg(0, 2, "Cap", probe_line, 1) + "\n", encoding="utf-8")
-        run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r=1:d=1",
-             "-vf", "ass=probe.ass:fontsdir=fonts", "-frames:v", "1", "probe.png"], cwd=work)
-        im = np.asarray(Image.open(work / "probe.png").convert("RGB")).astype(int)
-        r, g, b = im[..., 0], im[..., 1], im[..., 2]
-        gold, white = (r > 230) & (g > 165) & (g < 215) & (b < 60), (r > 245) & (g > 245) & (b > 245)
-        if not gold.any() or not white.any():
-            raise RuntimeError("probe text not visible")
-        left_to_right = np.nonzero(gold)[1].mean() < np.nonzero(white)[1].mean()   # first word drawn on the left?
-        log.info("captions: libass places coloured parts %s", "left-to-right (visual order)" if left_to_right
-                 else "in reading order (logical order)")
-        return bool(left_to_right)
-    except Exception as e:  # noqa: BLE001
-        log.warning("caption order probe failed (%s) - assuming the Ubuntu libass behaviour", str(e)[:120])
-        return True
-
-
-def karaoke(words, visual):
-    """Karaoke line: every word turns gold exactly when it is spoken. Arabic is read right-to-left, so the first
-    word sits on the right and the gold sweeps to the left. Each word is its own part and carries its own RLM, so the
-    punctuation stays on the left of its word; when libass lays parts out left-to-right they are written reversed."""
-    runs, t = [], 0.0
-    for w, d in words:
-        a, b = int(t * 1000), int(t * 1000) + 70
-        runs.append(f"{{\\1c{WHITE}&\\t({a},{b},\\1c{GOLD}&)}}{w}{RLM} ")
-        t += d
-    if visual:
-        runs.reverse()
-    return RLM + "".join(runs).rstrip()
+    need = len(text.replace(" ", "")) * 0.52 + text.count(" ") * 0.25
+    return int(max(58, min(CAP_FS, 960 / max(need, 1))))
 
 
 def ass_header(font):
@@ -182,10 +161,10 @@ def ass_header(font):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
-        st("Cap", CAP_FS, GOLD, WHITE, DARK, "&H80000000", 1, 8, 3, 2, 90),
+        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, DARK, "&H78000000", 1, 7, 3, 2, 90),
         st("Hook", 118, WHITE, WHITE, DARK, "&H80000000", 1, 10, 4, 5),
         st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
-        st("End", 100, WHITE, WHITE, DARK, "&H80000000", 1, 9, 3, 5),
+        st("Btn", 54, WHITE, WHITE, "&H00000000", "&H00000000", 1, 0, 0, 5, 0, 0),
         st("Brand", 44, WHITE, WHITE, DARK, "&H80000000", 1, 5, 0, 9, 0, 0),
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
 
@@ -202,27 +181,42 @@ def brand_line(job, T):
         pw, ph, px, py = stamp_geom(job["stamp"])
         bx = px + ph + (pw - ph) // 2 if LOGO_FILE.exists() else px + pw // 2
         return dlg(0, T, "Brand", f"{{\\an5\\pos({bx},{py + ph // 2})\\fs40}}{clean(job['brand'])}", 5)
-    return dlg(0, T, "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3)
+    return dlg(0, job.get("body_end", T), "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3)
 
 
 def badge_line(job, T):
     """Optional badge (set BADGE_TEXT to bring it back). Off by default."""
     if not job.get("badge"):
         return ""
-    return dlg(0, T, "Badge", f"{{\\an7\\pos(48,150)}}{rtl(job['badge'])}", 3)
+    return dlg(0, job.get("body_end", T), "Badge", f"{{\\an7\\pos(48,150)}}{rtl(job['badge'])}", 3)
 
 
-def make_ass(font, job, T, visual=True):
+def end_times(job):
+    """(t_end, t_like, t_sub, T): end card start, 'like' click, 'subscribe' click, total length."""
+    t_end = job["body_end"]
+    return t_end, t_end + 2.2, t_end + 3.0, t_end + job["end_len"]
+
+
+def make_ass(font, job, T):
     out = [ass_header(font)]
-    for s, e, words in caption_events(job["timeline"]):
-        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs{caption_size(words)}\\fad(40,40)"
-                                    f"\\fscx88\\fscy88\\t(0,130,\\fscx100\\fscy100)}}{karaoke(words, visual)}", 1))
+    for s, e, text in caption_events(job["timeline"] + [job["cta"]]):
+        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs{caption_size(text)}\\fad(60,60)}}{rtl(text)}", 1))
     out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}"
                                       f"{rtl(job['hook'])}", 2))
     out.append(badge_line(job, T))
     out.append(brand_line(job, T))
-    t0 = T - END_LEN + 0.2
-    out.append(dlg(t0, T, "End", f"{{\\an5\\pos(540,850)\\fad(250,0)}}{rtl(job['end_text'])}", 4))
+    # end card texts (the pictures - logo, pills, icons - are overlays made in make_endcard_assets)
+    t_end, t_like, t_sub, _ = end_times(job)
+    t_btn = t_end + 0.6
+    slide = "\\move({x},{y1},{x},{y2},0,500)\\fad(300,0)"
+    if job.get("brand"):
+        t_b = t_end + 0.2
+        out.append(dlg(t_b, T, "Brand", f"{{\\an5\\fs64\\move(540,{LOGO_CY + LOGO_D // 2 + 100 + 80},540,"
+                                       f"{LOGO_CY + LOGO_D // 2 + 100},0,500)\\fad(300,0)}}{clean(job['brand'])}", 6))
+    lx, sx = LIKE_X0 + int(LIKE_W * 0.65), SUB_X0 + int(SUB_W * 0.60)
+    out.append(dlg(t_btn, T, "Btn", f"{{\\an5{slide.format(x=lx, y1=ROW_CY + 80, y2=ROW_CY)}}}{rtl('أعجبني')}", 6))
+    out.append(dlg(t_btn, t_sub, "Btn", f"{{\\an5{slide.format(x=sx, y1=ROW_CY + 80, y2=ROW_CY)}}}{rtl('اشترك')}", 6))
+    out.append(dlg(t_sub, T, "Btn", f"{{\\an5\\pos({sx},{ROW_CY})}}{rtl('تم الاشتراك')}", 6))
     return "\n".join(x for x in out if x) + "\n"
 
 
@@ -344,15 +338,19 @@ def branding(cur, job, work, first_idx):
 
 
 def fit_chain(meta, cover):
-    """Filter parts that turn any source into 1080x1920 (blurred background for non-vertical videos) and blur
-    the band `cover` = (y0, y1) (fractions of the height) where the original Hindi captions are burned in."""
+    """Filter parts that turn any source into 1080x1920 (blurred background for non-vertical videos), sharpen a
+    little when the source had to be enlarged, and blur the band `cover` = (y0, y1) (fractions of the height) where
+    the original Hindi captions are burned in."""
+    sharp = "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.7:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=0.3"
     if meta["height"] >= 1.5 * meta["width"]:
-        parts = [f"[0:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}[fit]"]
+        parts = [f"[0:v]fps={FPS},scale={W}:{H}:flags=lanczos:force_original_aspect_ratio=increase,crop={W}:{H}"
+                 + (f",{sharp}" if meta["width"] < W * 0.95 else "") + "[fit]"]
     else:
         parts = [f"[0:v]fps={FPS},split=2[a][b]",
                  f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=5,"
                  f"scale={W}:{H}:flags=bicubic,eq=brightness=-0.12:saturation=1.15[bg]",
-                 f"[b]scale={W}:1500:force_original_aspect_ratio=decrease[fg]",
+                 f"[b]scale={W}:1500:flags=lanczos:force_original_aspect_ratio=decrease"
+                 + (f",{sharp}" if meta["width"] < W * 0.95 else "") + "[fg]",
                  "[bg][fg]overlay=(W-w)/2:(H-h)/2[fit]"]
     last = "fit"
     if cover:
@@ -363,8 +361,85 @@ def fit_chain(meta, cover):
     return parts, last
 
 
+# ---------------------------------------------------------------- end card pictures
+def _pill_layer(w, h, fill, outline=None):
+    S = 4
+    im = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=h * S // 2, fill=fill,
+                                         outline=outline, width=(4 * S if outline else 0))
+    return im.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def _icon(kind, size, color=(255, 255, 255, 255)):
+    """Thumbs-up or bell drawn with shapes (no emoji font needed), anti-aliased through 4x supersampling."""
+    S = 4
+    im = Image.new("RGBA", (size * S, size * S), (0, 0, 0, 0))
+    d, k = ImageDraw.Draw(im), size * S / 100.0
+    if kind == "like":
+        d.rounded_rectangle((6 * k, 44 * k, 26 * k, 92 * k), radius=4 * k, fill=color)
+        pts = [(33, 46), (48, 14), (58, 12), (65, 19), (63, 34), (58, 44), (88, 44), (95, 52), (91, 60), (95, 67),
+               (90, 75), (93, 82), (86, 90), (33, 90)]
+        pts = [(x * k, y * k) for x, y in pts]
+        d.polygon(pts, fill=color)
+        d.line(pts + [pts[0]], fill=color, width=int(3 * k), joint="curve")
+    else:  # bell
+        d.ellipse((46 * k, 8 * k, 54 * k, 18 * k), fill=color)
+        d.ellipse((24 * k, 16 * k, 76 * k, 68 * k), fill=color)
+        d.polygon([(24 * k, 42 * k), (76 * k, 42 * k), (86 * k, 74 * k), (14 * k, 74 * k)], fill=color)
+        d.rounded_rectangle((10 * k, 72 * k, 90 * k, 80 * k), radius=4 * k, fill=color)
+        d.ellipse((40 * k, 82 * k, 60 * k, 98 * k), fill=color)
+    return im.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def make_button_row(path, liked, subscribed):
+    """The like + subscribe row (transparent PNG, 880x180). States: idle -> liked (blue) -> subscribed (grey + bell)."""
+    pad_x, pad_y = LIKE_X0 - 20, ROW_CY - 90
+    row = Image.new("RGBA", (SUB_X0 + SUB_W + 20 - pad_x, 180), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", row.size, (0, 0, 0, 0))
+    y = 90 - BTN_H // 2
+    specs = [(LIKE_X0 - pad_x, LIKE_W, (62, 166, 255, 255) if liked else (255, 255, 255, 46),
+              None if liked else (255, 255, 255, 235), "like"),
+             (SUB_X0 - pad_x, SUB_W, GREY + (255,) if subscribed else RED + (255,), None, "bell")]
+    for x, w, fill, outline, kind in specs:
+        sh = _pill_layer(w, BTN_H, (0, 0, 0, 150))
+        shadow.alpha_composite(sh, (x, y + 8))
+    row.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10)))
+    for x, w, fill, outline, kind in specs:
+        row.alpha_composite(_pill_layer(w, BTN_H, fill, outline), (x, y))
+        row.alpha_composite(_icon(kind, 64), (x + 34, 90 - 32))
+    row.save(path)
+    return pad_x, pad_y
+
+
+def make_endcard_assets(video, work):
+    """Pictures for the end card: blurred last frame (instead of black), big logo, 3 states of the button row.
+    Returns a dict of paths + the button row position."""
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-sseof", "-0.4", "-i", abspath(video), "-frames:v", "1",
+         "last.png"], cwd=work)
+    im = Image.open(work / "last.png").convert("RGB")
+    s = max(W / im.width, H / im.height)
+    im = im.resize((int(im.width * s) + 1, int(im.height * s) + 1), Image.Resampling.BILINEAR)
+    left, top = (im.width - W) // 2, (im.height - H) // 2
+    im = im.crop((left, top, left + W, top + H)).filter(ImageFilter.GaussianBlur(34))
+    arr = np.asarray(im).astype(np.float32) * 0.52                                    # darker, never pure black
+    yy = np.linspace(-1, 1, H, dtype=np.float32)[:, None, None]
+    xx = np.linspace(-1, 1, W, dtype=np.float32)[None, :, None]
+    arr *= 1.0 - 0.35 * np.clip(xx ** 2 + yy ** 2 - 0.35, 0, 1)                       # soft vignette
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).save(work / "endbg.png")
+    res = {"bg": work / "endbg.png"}
+    if LOGO_FILE.exists():
+        aw, ah = make_avatar(LOGO_FILE, work / "endlogo.png", LOGO_D)
+        res["logo"] = work / "endlogo.png"
+        res["logo_xy"] = (W // 2 - aw // 2, LOGO_CY - ah // 2)
+    for name, (liked, sub) in {"a": (False, False), "b": (True, False), "c": (True, True)}.items():
+        res["pos"] = make_button_row(work / f"btn_{name}.png", liked, sub)
+        res["btn_" + name] = work / f"btn_{name}.png"
+    return res
+
+
 def build(job, out_dir):
-    """job: video, voice, voice_end, timeline, hook, end_text, cover, brand (+ optional badge) -> {video, thumb, duration}."""
+    """job: video, voice, timeline, cta, body_end, end_len, hook, cover, brand (+ optional badge)
+    -> {video, thumb, duration}."""
     work = WORK / "render"
     shutil.rmtree(work, ignore_errors=True)
     (work / "fonts").mkdir(parents=True)
@@ -373,18 +448,47 @@ def build(job, out_dir):
     font = pick_font()
     shutil.copy(font, work / "fonts" / font.name)
     meta = probe(job["video"])
-    T = max(meta["duration"], job["voice_end"] + 0.3) + END_LEN
-    (work / "captions.ass").write_text(make_ass(font, job, T, runs_visual(font, work)), encoding="utf-8")
+    t_end, t_like, t_sub, T = end_times(job)
+    (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8")
     (work / "thumb.ass").write_text(make_thumb_ass(font, job), encoding="utf-8")
     music, sfx = ensure_assets()
     parts, last = fit_chain(meta, job.get("cover"))
-    t_end = T - END_LEN
-    b_in, b_fx, cur = branding("dim", job, work, 5)
+    b_in, b_fx, cur = branding("bar", job, work, 5)
+    ec = make_endcard_assets(job["video"], work)
+    # end card layers are looped pictures that start at t_end (-itsoffset) and fade / slide in
+    e_files, e_fx, k = [("bg", ec["bg"])], [], 5 + len(b_in)
+    if "logo" in ec:
+        e_files.append(("logo", ec["logo"]))
+    e_files += [("a", ec["btn_a"]), ("b", ec["btn_b"]), ("c", ec["btn_c"])]
+    e_in, idx = [], {}
+    for name, p in e_files:
+        idx[name] = k + len(e_in)
+        e_in.append(("-loop", "1", "-framerate", str(FPS), "-t", f"{job['end_len']:.3f}", "-itsoffset", f"{t_end:.3f}",
+                     "-i", abspath(p)))
+    bx, by = ec["pos"]
+    t_btn, t_lg = t_end + 0.6, t_end + 0.2
+
+    def slide(t0, y):                   # linear 80 px slide-up over 0.5 s (matches the \\move of the captions)
+        return f"'{y}+(1-min(1,max(0,(t-{t0:.3f})/0.5)))*80'"
+
+    e_fx.append(f"[{idx['bg']}:v]format=rgba,fade=t=in:st={t_end:.3f}:d=0.45:alpha=1[ebg]")
+    e_fx.append(f"[{cur}][ebg]overlay=0:0[e0]")
+    cur = "e0"
+    if "logo" in ec:
+        lx, ly = ec["logo_xy"]
+        e_fx.append(f"[{idx['logo']}:v]format=rgba,fade=t=in:st={t_lg:.3f}:d=0.3:alpha=1[elg]")
+        e_fx.append(f"[{cur}][elg]overlay=x={lx}:y={slide(t_lg, ly)}[e1]")
+        cur = "e1"
+    e_fx.append(f"[{idx['a']}:v]format=rgba,fade=t=in:st={t_btn:.3f}:d=0.3:alpha=1[ba]")
+    e_fx.append(f"[{cur}][ba]overlay=x={bx}:y={slide(t_btn, by)}:enable='lt(t,{t_like:.3f})'[e2]")
+    e_fx.append(f"[{idx['b']}:v]format=rgba[bb]")
+    e_fx.append(f"[e2][bb]overlay=x={bx}:y={by}:enable='between(t,{t_like:.3f},{t_sub:.3f})'[e3]")
+    e_fx.append(f"[{idx['c']}:v]format=rgba[bc]")
+    e_fx.append(f"[e3][bc]overlay=x={bx}:y={by}:enable='gte(t,{t_sub:.3f})'[e4]")
     fc = parts + [
         f"[{last}]tpad=stop_mode=clone:stop_duration={T - meta['duration']:.3f},format=yuv420p[t]",
         f"[t][1:v]overlay=x='-W+W*t/{T:.3f}':y=0:shortest=1[bar]",
-        f"[bar]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:enable='between(t,{t_end:.3f},{T:.3f})'[dim]",
-        *b_fx, f"[{cur}]ass=captions.ass:fontsdir=fonts[v]",
+        *b_fx, *e_fx, f"[e4]ass=captions.ass:fontsdir=fonts[v]",
         "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=70,"
         "acompressor=threshold=0.09:ratio=3:attack=5:release=120,asplit=2[vo][vs]",
         f"[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS,"
@@ -399,8 +503,10 @@ def build(job, out_dir):
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(job["video"]),
          "-f", "lavfi", "-i", f"color=c=0xFFC400:s={W}x12:r={FPS}:d={T:.3f}", "-i", abspath(job["voice"]),
          "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for p in b_in for x in ("-i", p)],
+         *[x for grp in e_in for x in grp],
          "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{T:.3f}", "-c:v", "libx264",
-         "-preset", PRESET, "-crf", "19", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac",
+         "-preset", PRESET, "-crf", CRF, "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS),
+         "-x264-params", "aq-mode=3:deblock=-1,-1", "-c:a", "aac",
          "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
     thumb = out_dir / "thumbnail.jpg"
     parts, last = fit_chain(meta, job.get("cover"))
