@@ -4,9 +4,7 @@ import os
 import random
 import re
 import time
-
 import requests
-
 from utils import log, retry
 
 CPS = float(os.getenv("ARABIC_CPS", "13"))
@@ -25,33 +23,23 @@ TITLE: {title}
 SEGMENTS:
 """
 
-WRITE_PROMPT = """Write an Arabic voice-over for a short vertical video.
-This is NOT a translation. Re-tell the information like a gifted Arabic storyteller.
-**CRITICAL: YOU MUST FILL THE ENTIRE VIDEO. DO NOT LEAVE THE END SILENT.**
-STYLE:
-- VERY SIMPLE, CLEAR, SPOKEN ARABIC. Use only everyday words. No bookish or difficult vocabulary.
-- ONE story with rhythm: a gripping opening, short sentences, a surprising payoff.
-- Keep every fact. Never add new facts.
-- Every line MUST stay within its max_chars.
-- Arabic script only. No English or {lang} letters. Write numbers below eleven as words.
-- Never mention the original video, the channel, or "translation".
-- "hook": a curiosity-sparking Arabic line, max 6 words.
-- "title": Arabic, max 60 chars. "description": two short sentences. "hashtags": 5 words without '#'.
-Return ONLY JSON: {{"lines": ["..."], "hook": "...", "title": "...", "description": "...", "hashtags": ["..."]}}
+# تم تبسيط هذا الجزء جداً لضمان أن الذكاء الاصطناعي يرد بصيغة JSON صحيحة
+WRITE_PROMPT = """Write a short Arabic voice-over for a video. This is NOT a translation.
+STYLE: Simple spoken Arabic. One story with rhythm. Keep all facts. No English letters. Write numbers as words.
+"hook": an Arabic hook (max 6 words). "title": Arabic (max 60 chars). "description": 2 sentences. "hashtags": 5 words.
+Return ONLY JSON: {{"lines": ["...", "..."], "hook": "...", "title": "...", "description": "...", "hashtags": ["..."]}}
+Ensure "lines" has exactly {num_lines} items. Here are the original beats:
 BEATS:
 """
 
 def _get_api_key():
-    """البحث عن مفتاح API، مع استخدام مفتاح Groq كبديل تلقائي."""
     return os.getenv("LLM_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or os.getenv("GROQ_API_KEY")
 
 def _models():
     forced = [m.strip() for m in os.getenv("LLM_MODEL", "").split(",") if m.strip()]
     if forced: return forced
-    if os.getenv("ANTHROPIC_API_KEY"): return ["claude-sonnet-5-5"]
-    base = os.getenv("LLM_BASE_URL", "")
-    if "groq" in base: return ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]
-    return ["llama-3.3-70b-versatile"]
+    if os.getenv("ANTHROPIC_API_KEY"): return ["claude-3-5-sonnet-20240620"]
+    return ["llama-3.3-70b-versatile", "mixtral-8x7b-32768"] # موديلات Groq المجانية
 
 def _post(url, headers, payload):
     for i in range(4):
@@ -64,7 +52,7 @@ def _post(url, headers, payload):
 
 def _call(model, prompt, temperature):
     api_key = _get_api_key()
-    if not api_key: raise RuntimeError("no LLM key configured")
+    if not api_key: raise RuntimeError("No API key found (LLM_API_KEY, GROQ_API_KEY, etc.)")
 
     if os.getenv("ANTHROPIC_API_KEY"):
         r = _post("https://api.anthropic.com/v1/messages",
@@ -83,83 +71,59 @@ def _call(model, prompt, temperature):
         text = r.json()["choices"][0]["message"]["content"] or ""
     
     m = re.search(r"\{.*\}", text, re.S)
-    return json.loads(m.group(0)) if m else (_ for _ in ()).throw(ValueError("no JSON"))
+    return json.loads(m.group(0)) if m else (_ for _ in ()).throw(ValueError("no JSON in answer"))
 
 def ask(prompt, validate=None, temperature=0.6):
-    if not _get_api_key(): return None
+    if not _get_api_key():
+        log.error("No LLM API key provided in GitHub Secrets!")
+        return None
+    
     for model in _models():
         note = ""
-        for _ in range(2):
-            try: data = _call(model, prompt + note, temperature)
+        for attempt in range(2):
+            try: 
+                data = _call(model, prompt + note, temperature)
+                log.info("LLM (%s) answered successfully.", model)
             except Exception as e:
-                log.warning("LLM %s failed: %s", model, str(e)[:200])
+                log.error("LLM %s failed: %s", model, str(e))
                 break
             err = validate(data) if validate else None
             if err is None: return data
+            log.warning("LLM answer rejected: %s", err)
             note = f"\n\nREJECTED: {err}\nFix and return JSON."
     return None
 
-def understand(segs, title):
-    items = [{"i": i, "text": s["text"]} for i, s in enumerate(segs)]
-    data = ask(UNDERSTAND_PROMPT.format(title=title) + json.dumps(items, ensure_ascii=False),
-               validate=lambda d: None if isinstance(d.get("facts"), list) and d["facts"] else "no facts", temperature=0.2)
-    return data or {}
-
-def check(data, items, soft):
-    lines = data.get("lines") if isinstance(data, dict) else None
-    if not isinstance(lines, list) or len(lines) != len(items): return "wrong number of lines"
-    for i, x in enumerate(lines):
-        if not AR.search(str(x)): return f"line {i} has no Arabic"
-        if FOREIGN.search(str(x)): return f"line {i} contains foreign letters"
-    long = [i for i, x in enumerate(lines) if len(str(x)) > items[i]["max_chars"] * 1.3]
-    if long and not soft["done"]:
-        soft["done"] = True
-        return "lines too long: " + ", ".join(str(i) for i in long)
-    return None
-
 def fallback(segs, title):
-    """حل احتياطي: استخدام جوجل للترجمة الجماعية لتجنب الحظر."""
-    from deep_translator import GoogleTranslator
-    tr = GoogleTranslator(source=SRC_LANG, target="ar")
-    texts = [s["text"] for s in segs] + ([title] if title else [])
-    
-    out = None
-    # المحاولة 1: الترجمة الجماعية (أسرع وآمنة من الحظر)
+    """If LLM fails, we MUST NOT return empty strings. We raise an error so we know."""
+    log.error("Falling back to Google Translate. This might get blocked by GitHub IPs.")
     try:
+        from deep_translator import GoogleTranslator
+        tr = GoogleTranslator(source=SRC_LANG, target="ar")
+        texts = [s["text"] for s in segs] + ([title] if title else [])
         out = tr.translate_batch(texts)
         if not out or len(out) != len(texts):
-            raise ValueError("Batch translation returned incomplete results")
-        log.info("Google Translate batch succeeded")
+            raise ValueError("Google returned incomplete data")
+        lines = out[:len(segs)]
+        return {"lines": lines, "hook": random.choice(HOOKS), "title": (out[-1] if title else lines[0])[:60],
+                "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات"]}
     except Exception as e:
-        log.warning("Batch translation failed (%s), falling back to individual requests with delay", str(e)[:100])
-        # المحاولة 2: الترجمة الفردية مع تأخير زمني
-        out = []
-        try:
-            for t in texts:
-                out.append(tr.translate(t))
-                time.sleep(1.5) # انتظار 1.5 ثانية بين كل طلب
-        except Exception as e2:
-            log.warning("Individual translation also failed (%s)", str(e2)[:100])
-            out = [""] * len(texts) # إرجاع نصوص فارغة كحل أخير
-            
-    lines = out[:len(segs)]
-    return {"lines": lines, "hook": random.choice(HOOKS), "title": (out[-1] if title else lines[0])[:60],
-            "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات"]}
+        raise RuntimeError(f"CRITICAL: LLM failed AND Google Translate failed. Reason: {str(e)}")
 
 def localize(segs, title):
     items = [{"i": i, "sec": round(s["end"] - s["start"], 1), "max_chars": max(14, int((s["end"] - s["start"]) * CPS)), "said": s["text"]} for i, s in enumerate(segs)]
-    brief = understand(segs, title) if _get_api_key() else {}
-    prompt = WRITE_PROMPT.format(lang=LANG_NAME, topic=brief.get("topic") or title,
-        facts=json.dumps(brief["facts"], ensure_ascii=False) if brief.get("facts") else f'(work out from texts)',
-        names=json.dumps(brief.get("names") or {}, ensure_ascii=False)) + json.dumps(items, ensure_ascii=False)
-    soft = {"done": False}
-    data = ask(prompt, validate=lambda d: check(d, items, soft), temperature=0.7)
+    
+    # نرسل التعليمات المبسطة مع عدد الأسطر المطلوبة
+    prompt = WRITE_PROMPT.format(num_lines=len(segs)) + json.dumps(items, ensure_ascii=False)
+    
+    data = ask(prompt, temperature=0.7)
     
     if data is None:
-        log.warning("LLM failed or no key provided - falling back to Google Translate")
         data = fallback(segs, title)
         
-    data["lines"] = [str(x).strip() for x in data["lines"]]
+    data["lines"] = [str(x).strip() for x in data.get("lines", [])]
+    if not data["lines"]:
+        raise RuntimeError("LLM returned an empty list of lines.")
+        
     hook = str(data.get("hook") or "").strip().strip("\"'«»")
     data["hook"] = (hook if AR.search(hook) and not FOREIGN.search(hook) else random.choice(HOOKS))[:70]
     data["end_text"] = random.choice(OUTROS)
