@@ -83,10 +83,16 @@
       "date": "2026-12-03T18:51:50+00:00",
       "title": "The Most Unique Bicycle Ever 🚲",
       "youtube": null
+    },
+    "alKu_ktJKBM": {
+      "channel": "Dastan",
+      "date": "2026-12-03T22:07:54+00:00",
+      "title": "Don't Remove Barnacles From Whales 🐋",
+      "youtube": null
     }
   },
   "channel_last_used": {
-    "Dastan": "2026-12-03T18:51:50+00:00"
+    "Dastan": "2026-12-03T22:07:54+00:00"
   },
   "failed": {
     "eAHxurpY6Hs": 2,
@@ -99,5 +105,8 @@
     "nGrun9cLZu8": 2,
     "FoSQRZdx4kg": 2
   },
-  "counter": 14
+  "counter": 15,
+  "recent_cta": [
+    "?هل تريد معرفة أسرار أخرى اشترك الآن وتابعنا"
+  ]
 }
