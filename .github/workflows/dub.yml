@@ -3,7 +3,7 @@ name: dub
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '0 */6 * * *' # يشتغل كل 6 ساعات تلقائياً (يمكنك تغييره)
 
 permissions:
   contents: write
@@ -11,7 +11,7 @@ permissions:
 jobs:
   dub:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 60 # إذا تجاوزت العملية ساعة، ستفشل تلقائياً بدلاً من التعليق
 
     steps:
       - name: Checkout code
@@ -27,16 +27,18 @@ jobs:
         with:
           deno-version: v2.x
 
-      # --- هنا تم حل مشكلة التعليق ---
+      # --- هنا كان التعليق، وقمنا بإصلاحه ---
       - name: System packages (FFmpeg with libass, fonts)
-        timeout-minutes: 10
+        timeout-minutes: 10 # حد أقصى 10 دقائق لهذه الخطوة
         run: |
+          # تسريع التحميل وإلغاء الانتظار الطويل على الخوادم البطيئة
           echo 'Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99custom-timeout
           echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
           echo 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
+          
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
-      # --------------------------------
+      # ----------------------------------------
 
       - name: Cache the Whisper model
         uses: actions/cache@v4
@@ -56,6 +58,11 @@ jobs:
           nohup python -m bgutil_ytdlp_pot_provider > bgutil.log 2>&1 &
           sleep 3
 
+      - name: Diagnostics - can yt-dlp see YouTube formats
+        continue-on-error: true
+        run: |
+          yt-dlp -v -F "https://www.youtube.com/watch?v=Y5BBbJhDQJk"
+
       - name: Dub the next video
         id: dub
         env:
@@ -74,7 +81,9 @@ jobs:
           CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
           END_TEXT: ${{ vars.END_TEXT }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
-        run: python main.py
+        run: |
+          # إذا أردت تجربة رفع الفيديو بدون نشره، أضف --no-upload بعد python main.py
+          python main.py
 
       - name: Commit history.json
         continue-on-error: true
@@ -85,7 +94,7 @@ jobs:
           git commit -m "Update history.json [skip ci]" || echo "No changes to commit"
           git push
 
-      - name: Keep the video as an Artifact
+      - name: Keep the video as an Artifact (upload failed or skipped)
         if: always()
         uses: actions/upload-artifact@v4
         with:
