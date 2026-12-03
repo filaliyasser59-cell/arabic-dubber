@@ -1,4 +1,4 @@
-"""Orchestrator: friend's video -> Hindi speech -> Arabic text -> Arabic voice -> captions -> YouTube."""
+"""Orchestrator: friend's video -> speech -> NEW Arabic script -> Arabic voice -> captions -> YouTube."""
 import argparse
 import base64
 import os
@@ -13,7 +13,7 @@ import upload
 from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
-BADGE = os.getenv("BADGE_TEXT", "حقيقة رقم {n}")
+BADGE = os.getenv("BADGE_TEXT", "")          # optional badge, e.g. "حقيقة رقم {n}" (off by default)
 
 
 def prepare_cookies():
@@ -57,12 +57,12 @@ def process(ch, v, hist):
         lines.append("معلومة إضافية: " + tr["bonus"])
     timeline, voice_end = dub.build_voice(dsegs, lines, WORK / "voice.wav", WORK)
     job = {"video": dv["path"], "voice": str(WORK / "voice.wav"), "voice_end": voice_end, "timeline": timeline,
-           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1), "end_text": END_TEXT,
+           "hook": tr["hook"], "badge": BADGE.format(n=hist["counter"] + 1) if BADGE else "", "end_text": END_TEXT,
            "cover": ch.get("cover"), "logo_pos": ch.get("logo_pos"), "stamp": ch.get("stamp"),
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
     meta = upload.build_metadata(tr, END_TEXT)
-    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"]})
+    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "bonus": tr["bonus"], "facts": tr.get("facts", [])})
     write_json(OUT / "transcript.json", [{"hindi": s["text"], "arabic": l} for s, l in zip(segs, tr["lines"])])
     return res, meta
 
