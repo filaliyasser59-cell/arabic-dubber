@@ -1,6 +1,7 @@
 """Step 5: clean single-colour Arabic captions (ASS/libass), hook, animated like/subscribe end card with your logo,
 music with ducking, loudnorm -> MP4."""
 import glob
+import json
 import os
 import random
 import re
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from utils import ASSETS, ROOT, WORK, log, probe, run
 
@@ -25,7 +26,7 @@ def _ass_color(hex_rgb, default="FFFFFF"):
 
 GOLD, WHITE, DARK = "&H0000C4FF", "&H00FFFFFF", "&H00221009"      # ASS colours are &HAABBGGRR
 CAP_COLOR = _ass_color(os.getenv("CAPTION_COLOR", "FFFFFF"))     # ONE caption colour (change with CAPTION_COLOR=RRGGBB)
-CAP_Y = int(os.getenv("CAPTION_Y", "1290"))     # caption baseline (px from the top)
+CAP_Y = int(os.getenv("CAPTION_Y", "1370"))     # vertical centre of the caption pill (px from the top)
 MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.30"))
 PRESET = os.getenv("X264_PRESET", "medium")
 CRF = os.getenv("X264_CRF", "16")               # lower = sharper / bigger file (16 is visually lossless for Shorts)
@@ -33,13 +34,14 @@ RLM = "\u200f"                                  # right-to-left mark: keeps punc
 LOGO_FILE = ROOT / "logo.png"                   # your channel logo (put it in the repo root)
 LOGO_POS = (0.917, 0.057, 0.13)                 # avatar centre x, centre y (fractions) and diameter (fraction of width)
 PUNCT = "\u060c,.\u061f?!:\u061b"
-FONT_URLS = [u for u in [os.getenv("CAPTION_FONT_URL", "").strip()] if u] + [      # first one that downloads wins
-    "https://github.com/google/fonts/raw/main/ofl/cairo/static/Cairo-Bold.ttf",
+GFONTS_LIST = "https://fonts.google.com/download/list?family=Cairo"          # lists the direct links of every Cairo file
+GSTATIC_BOLD = "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hAc5W1ToLQ-HmkA.ttf"
+FALLBACK_FONTS = [      # only used when Cairo cannot be downloaded
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 78, 4, 24      # caption font size, words and letters allowed in one caption
+CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 66, 4, 24      # caption font size, words and letters allowed in one caption
 
 # end card layout (pixels on the 1080x1920 canvas)
 LOGO_D, LOGO_CY = 330, 600                      # big logo: diameter, centre y
@@ -58,26 +60,55 @@ def _loadable(p):
         return False
 
 
+def _fetch(url, dest):
+    r = requests.get(url, timeout=40)
+    r.raise_for_status()
+    if len(r.content) < 20000:
+        raise RuntimeError("not a font file")
+    dest.write_bytes(r.content)
+    return dest
+
+
+def _cairo_links():
+    """Direct links of the STATIC Cairo-Bold.ttf (the old .../ofl/cairo/Cairo-Bold.ttf link does not exist: in the
+    GitHub repository Cairo is only stored as one variable file)."""
+    links = []
+    try:
+        txt = requests.get(GFONTS_LIST, timeout=30).text
+        data = json.loads(txt[txt.index("{"):])
+        links += [f["url"] for f in data["manifest"]["fileRefs"] if f["filename"] == "static/Cairo-Bold.ttf"]
+    except Exception as e:  # noqa: BLE001
+        log.warning("Google Fonts file list unavailable (%s)", str(e)[:100])
+    return links + [GSTATIC_BOLD]
+
+
 def pick_font():
-    """Almarai ExtraBold (downloaded once; Tajawal as a fallback), else any Arabic-capable system font."""
+    """Cairo Bold: a file you put in assets/fonts/ first, then your CAPTION_FONT_URL, then Google Fonts (static file).
+    Almarai / Tajawal / a system Arabic font only when Cairo is impossible."""
     fd = ASSETS / "fonts"
     fd.mkdir(parents=True, exist_ok=True)
-    for url in FONT_URLS:
-        p = fd / url.rsplit("/", 1)[1]
-        if not p.exists():
-            try:
-                r = requests.get(url, timeout=30)
-                r.raise_for_status()
-                p.write_bytes(r.content)
-            except Exception as e:  # noqa: BLE001
-                log.warning("font download failed (%s)", str(e)[:100])
-                continue
+    for p in sorted(fd.glob("Cairo*Bold*.ttf")) + sorted(fd.glob("Cairo*.ttf")):
         if _loadable(p):
+            log.info("caption font: %s", p.name)
             return p
+    user = os.getenv("CAPTION_FONT_URL", "").strip()
+    tries = ([(user, fd / user.rsplit("/", 1)[1].split("?")[0])] if user else []) + \
+            [(u, fd / "Cairo-Bold.ttf") for u in _cairo_links()] + [(u, fd / u.rsplit("/", 1)[1]) for u in FALLBACK_FONTS]
+    for url, dest in tries:
+        try:
+            if not dest.exists():
+                _fetch(url, dest)
+            if _loadable(dest):
+                log.info("caption font: %s (from %s)", dest.name, url[:70])
+                return dest
+            dest.unlink(missing_ok=True)
+        except Exception as e:  # noqa: BLE001
+            log.warning("font download failed (%s): %s", url[:70], str(e)[:100])
     for pat in ("/usr/share/fonts/**/NotoKufiArabic*", "/usr/share/fonts/**/NotoSansArabic*Bold*",
                 "/usr/share/fonts/**/DejaVuSans-Bold.ttf"):
         for g in sorted(glob.glob(pat, recursive=True)):
             if _loadable(g):
+                log.warning("using the system font %s", Path(g).name)
                 return Path(g)
     raise RuntimeError("no Arabic-capable font found (install fonts-noto-core or fonts-dejavu-core)")
 
@@ -143,10 +174,44 @@ def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTER
     return ev
 
 
-def caption_size(text):
-    """Font size that keeps the whole caption inside the screen (about 0.52 em per Arabic letter)."""
-    need = len(text.replace(" ", "")) * 0.52 + text.count(" ") * 0.25
-    return int(max(58, min(CAP_FS, 960 / max(need, 1))))
+_FONTS = {}
+
+
+def text_width(font, text, size):
+    """Width in pixels of one line of text (used to size the caption pill / thumbnail lines)."""
+    key = (str(font), size)
+    if key not in _FONTS:
+        try:
+            _FONTS[key] = ImageFont.truetype(str(font), size)
+        except OSError:
+            _FONTS[key] = None
+    f = _FONTS[key]
+    return f.getlength(text) if f else len(text) * size * 0.5
+
+
+def rrect(w, h, rad):
+    """ASS vector path of a rounded rectangle (w x h, corner radius rad)."""
+    k = round(0.5523 * rad)
+    w, h, rad = round(w), round(h), round(rad)
+    return (f"m {rad} 0 l {w - rad} 0 b {w - rad + k} 0 {w} {rad - k} {w} {rad} l {w} {h - rad} "
+            f"b {w} {h - rad + k} {w - rad + k} {h} {w - rad} {h} l {rad} {h} b {rad - k} {h} 0 {h - rad + k} 0 {h - rad} "
+            f"l 0 {rad} b 0 {rad - k} {rad - k} 0 {rad} 0")
+
+
+def caption_events_ass(font, timeline):
+    """Dialogue lines for the captions: clean white text on a soft rounded dark pill (readable on any footage)."""
+    out = []
+    for s, e, text in caption_events(timeline):
+        fs = CAP_FS
+        tw = text_width(font, text, fs)
+        if tw > 840:                                   # keep the pill inside the screen
+            fs = int(fs * 840 / tw)
+            tw = text_width(font, text, fs)
+        pw, ph = tw + 2 * 46, int(fs * 1.62)
+        tag = f"\\an5\\pos(540,{CAP_Y})\\fad(70,70)"
+        out.append(dlg(s, e, "Cap", f"{{{tag}\\p1\\bord0\\shad0\\1c&H120D0B&\\1a&H5E&}}{rrect(pw, ph, ph / 2)}", 0))
+        out.append(dlg(s, e, "Cap", f"{{{tag}\\fs{fs}}}{rtl(text)}", 1))
+    return out
 
 
 def ass_header(font):
@@ -161,9 +226,11 @@ def ass_header(font):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
-        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, DARK, "&H78000000", 1, 7, 3, 2, 90),
+        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
         st("Hook", 118, WHITE, WHITE, DARK, "&H80000000", 1, 10, 4, 5),
         st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
+        st("ThumbA", 140, WHITE, WHITE, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
+        st("ThumbB", 140, GOLD, GOLD, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
         st("Btn", 54, WHITE, WHITE, "&H00000000", "&H00000000", 1, 0, 0, 5, 0, 0),
         st("Brand", 44, WHITE, WHITE, DARK, "&H80000000", 1, 5, 0, 9, 0, 0),
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"])
@@ -199,8 +266,7 @@ def end_times(job):
 
 def make_ass(font, job, T):
     out = [ass_header(font)]
-    for s, e, text in caption_events(job["timeline"] + [job["cta"]]):
-        out.append(dlg(s, e, "Cap", f"{{\\an2\\pos(540,{CAP_Y})\\q2\\fs{caption_size(text)}\\fad(60,60)}}{rtl(text)}", 1))
+    out += caption_events_ass(font, job["timeline"] + [job["cta"]])
     out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}"
                                       f"{rtl(job['hook'])}", 2))
     out.append(badge_line(job, T))
@@ -220,10 +286,76 @@ def make_ass(font, job, T):
     return "\n".join(x for x in out if x) + "\n"
 
 
-def make_thumb_ass(font, job):
-    return "\n".join(x for x in [ass_header(font),
-                                 dlg(0, 5, "Hook", f"{{\\an5\\pos(540,520)\\fs132}}{rtl(job['hook'])}", 1),
-                                 badge_line(job, 5), brand_line(job, 5)] if x) + "\n"
+# ---------------------------------------------------------------- thumbnail
+def best_frame(video, duration, work):
+    """The sharpest, well-lit frame among a few candidates (a blurry or black frame makes a bad thumbnail)."""
+    best, best_score = None, -1.0
+    for i, frac in enumerate((0.15, 0.30, 0.45, 0.60, 0.75)):
+        f = work / f"cand_{i}.png"
+        try:
+            run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{max(0.0, duration * frac):.2f}", "-i", abspath(video),
+                 "-frames:v", "1", abspath(f)])
+            a = np.asarray(Image.open(f).convert("L").resize((270, 480))).astype(np.float32)
+        except Exception:  # noqa: BLE001
+            continue
+        lap = 4 * a[1:-1, 1:-1] - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:]
+        score = float(lap.var()) * (0.3 if a.mean() < 35 or a.mean() > 220 else 1.0)
+        if score > best_score:
+            best, best_score = f, score
+    if best is None:
+        raise RuntimeError("could not read a frame for the thumbnail")
+    return best
+
+
+def make_thumbnail(job, font, work, out):
+    """Professional thumbnail: the best frame, a smooth dark gradient, a two-line title (white + gold) in Cairo,
+    a small gold accent, and your logo (+ channel name) in the top-left corner."""
+    meta = probe(job["video"])
+    frame = best_frame(job["video"], meta["duration"], work)
+    parts, last = fit_chain(probe(frame), job.get("cover"))
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(frame), "-filter_complex", ";".join(parts),
+         "-map", f"[{last}]", "-frames:v", "1", abspath(work / "thumb_base.png")], cwd=work)
+    im = Image.open(work / "thumb_base.png").convert("RGB")
+    im = ImageEnhance.Color(ImageEnhance.Contrast(im).enhance(1.10)).enhance(1.15)
+    arr = np.asarray(im).astype(np.float32)
+    yy = np.linspace(0, 1, H, dtype=np.float32)
+    bottom = np.clip((yy - 0.40) / 0.60, 0, 1) ** 1.5 * 0.90                 # smooth dark gradient under the title
+    top = np.clip(1 - yy / 0.16, 0, 1) ** 1.5 * 0.45                           # a little dark behind the logo
+    arr *= (1 - np.maximum(bottom, top))[:, None, None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+
+    lines = [x for x in (job.get("thumb") or []) if x] or [job["hook"]]
+    sizes = []
+    for ln in lines:
+        fs = 150
+        tw = text_width(font, ln, fs)
+        sizes.append(int(fs * min(1.0, 940 / tw)))
+    gap = 16
+    total = sum(sizes) + gap * (len(sizes) - 1)
+    top_y = 1650 - total
+    ev, y = [], top_y
+    for k, (ln, fs) in enumerate(zip(lines, sizes)):
+        ev.append(dlg(0, 5, "ThumbA" if k == 0 else "ThumbB", f"{{\\an5\\pos(540,{int(y + fs / 2)})\\fs{fs}}}{rtl(ln)}", 2))
+        y += fs + gap
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((540 - 70, top_y - 40, 540 + 70, top_y - 28), radius=6, fill=(255, 196, 0, 255))   # gold accent
+
+    if LOGO_FILE.exists():                                                      # logo badge, top-left
+        aw, ah = make_avatar(LOGO_FILE, work / "thumb_logo.png", 150)
+        logo = Image.open(work / "thumb_logo.png")
+        brand = clean(job.get("brand") or "")
+        if brand:
+            bw = int(text_width(font, brand, 40)) + 56
+            pill = Image.new("RGBA", (bw, 84), (0, 0, 0, 0))
+            ImageDraw.Draw(pill).rounded_rectangle((0, 0, bw - 1, 83), radius=42, fill=(10, 12, 18, 175))
+            im.alpha_composite(pill, (40 + aw - 50, 60 + ah // 2 - 42))
+            ev.append(dlg(0, 5, "Brand", f"{{\\an5\\pos({40 + aw - 50 + bw // 2 + 22},{60 + ah // 2})\\fs40}}{brand}", 3))
+        im.alpha_composite(logo, (24, 44))
+    im.convert("RGB").save(work / "thumb_final.png")
+    (work / "thumb.ass").write_text("\n".join([ass_header(font)] + ev) + "\n", encoding="utf-8")
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", "thumb_final.png", "-vf", "ass=thumb.ass:fontsdir=fonts",
+         "-frames:v", "1", "-q:v", "2", abspath(out)], cwd=work)
+    return out
 
 
 # ---------------------------------------------------------------- audio assets (self-made = royalty free)
@@ -337,16 +469,17 @@ def branding(cur, job, work, first_idx):
     return ins, fx, cur
 
 
-def fit_chain(meta, cover):
+def fit_chain(meta, cover, stretch=1.0):
     """Filter parts that turn any source into 1080x1920 (blurred background for non-vertical videos), sharpen a
     little when the source had to be enlarged, and blur the band `cover` = (y0, y1) (fractions of the height) where
     the original Hindi captions are burned in."""
+    pts = f"setpts={stretch:.5f}*PTS," if stretch > 1.005 else ""
     sharp = "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.7:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=0.3"
     if meta["height"] >= 1.5 * meta["width"]:
-        parts = [f"[0:v]fps={FPS},scale={W}:{H}:flags=lanczos:force_original_aspect_ratio=increase,crop={W}:{H}"
+        parts = [f"[0:v]{pts}fps={FPS},scale={W}:{H}:flags=lanczos:force_original_aspect_ratio=increase,crop={W}:{H}"
                  + (f",{sharp}" if meta["width"] < W * 0.95 else "") + "[fit]"]
     else:
-        parts = [f"[0:v]fps={FPS},split=2[a][b]",
+        parts = [f"[0:v]{pts}fps={FPS},split=2[a][b]",
                  f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=5,"
                  f"scale={W}:{H}:flags=bicubic,eq=brightness=-0.12:saturation=1.15[bg]",
                  f"[b]scale={W}:1500:flags=lanczos:force_original_aspect_ratio=decrease"
@@ -450,9 +583,9 @@ def build(job, out_dir):
     meta = probe(job["video"])
     t_end, t_like, t_sub, T = end_times(job)
     (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8")
-    (work / "thumb.ass").write_text(make_thumb_ass(font, job), encoding="utf-8")
     music, sfx = ensure_assets()
-    parts, last = fit_chain(meta, job.get("cover"))
+    stretch = float(job.get("video_stretch") or 1.0)
+    parts, last = fit_chain(meta, job.get("cover"), stretch)
     b_in, b_fx, cur = branding("bar", job, work, 5)
     ec = make_endcard_assets(job["video"], work)
     # end card layers are looped pictures that start at t_end (-itsoffset) and fade / slide in
@@ -486,7 +619,7 @@ def build(job, out_dir):
     e_fx.append(f"[{idx['c']}:v]format=rgba[bc]")
     e_fx.append(f"[e3][bc]overlay=x={bx}:y={by}:enable='gte(t,{t_sub:.3f})'[e4]")
     fc = parts + [
-        f"[{last}]tpad=stop_mode=clone:stop_duration={T - meta['duration']:.3f},format=yuv420p[t]",
+        f"[{last}]tpad=stop_mode=clone:stop_duration={max(0.0, T - meta['duration'] * stretch):.3f},format=yuv420p[t]",
         f"[t][1:v]overlay=x='-W+W*t/{T:.3f}':y=0:shortest=1[bar]",
         *b_fx, *e_fx, f"[e4]ass=captions.ass:fontsdir=fonts[v]",
         "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=70,"
@@ -508,14 +641,7 @@ def build(job, out_dir):
          "-preset", PRESET, "-crf", CRF, "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-x264-params", "aq-mode=3:deblock=-1,-1", "-c:a", "aac",
          "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
-    thumb = out_dir / "thumbnail.jpg"
-    parts, last = fit_chain(meta, job.get("cover"))
-    t_in, t_fx, cur = branding("th", job, work, 1)
-    th_fc = parts + [f"[{last}]eq=brightness=-0.12,drawbox=x=0:y=0:w=iw:h=ih*0.5:color=black@0.35:t=fill[th]", *t_fx,
-                     f"[{cur}]ass=thumb.ass:fontsdir=fonts[v]"]
-    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{min(meta['duration'] * 0.35, meta['duration'] - 0.2):.2f}",
-         "-i", abspath(job["video"]), *[x for p in t_in for x in ("-i", p)], "-filter_complex", ";".join(th_fc),
-         "-map", "[v]", "-frames:v", "1", "-q:v", "2", abspath(thumb)], cwd=work)
+    thumb = make_thumbnail(job, font, work, out_dir / "thumbnail.jpg")
     info = probe(out)
     log.info("final video %.1f s %dx%d", info["duration"], info["width"], info["height"])
     return {"video": str(out), "thumb": str(thumb), "duration": info["duration"]}
