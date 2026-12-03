@@ -3,12 +3,12 @@
 مستودع يأخذ كل مرة فيديو جديداً من قناة صديقك (حقائق بالهندية) ويحوّله إلى فيديو عربي: **دبلجة صوتية + كابشن احترافي** يتلوّن مع الكلام، ثم ينشره على يوتيوب تلقائياً عبر GitHub Actions.
 
 ## كيف يعمل
-قناة (بالتناوب) ← أحدث فيديو لم يُعالَج ← تفريغ الكلام الهندي (Whisper) ← فهم الفيديو واستخراج حقائقه ← **كتابة سكربت عربي جديد** (وليس ترجمة حرفية) بنفس توقيت المشاهد ← صوت عربي (edge-tts) ← مونتاج FFmpeg ← رفع إلى يوتيوب أو حفظ كـ Artifact.
+قناة (بالتناوب) ← أحدث فيديو لم يُعالَج ← تفريغ الكلام الهندي (Whisper) ← ترجمة عربية مناسبة لزمن الدبلجة ← صوت عربي (edge-tts) ← مونتاج FFmpeg ← رفع إلى يوتيوب أو حفظ كـ Artifact.
 
 ## ما يضيفه المشروع من عنده
 - جملة افتتاحية (Hook) تشد المشاهد في أول 3 ثوانٍ، وعنوان ووصف وهاشتاغات بالعربية.
-- كابشن كاريوكي بخط Almarai: الكلمة المنطوقة تتلوّن بالذهبي من اليمين إلى اليسار، 4 كلمات كحد أقصى في سطر واحد، وعلامات الترقيم في مكانها الصحيح.
-- شريط تقدّم أصفر في أعلى الفيديو. (لا توجد شارة "حقيقة رقم"؛ لإرجاعها ضع Variable باسم `BADGE_TEXT` وقيمته `حقيقة رقم {n}`.)
+- كابشن كاريوكي: الكلمة المنطوقة تتلوّن بالذهبي، 4 كلمات كحد أقصى في كل لقطة.
+- شارة "حقيقة رقم N" تزيد تلقائياً، وشريط تقدّم في أعلى الفيديو.
 - موسيقى هادئة تنخفض تلقائياً عند الكلام، ومؤثر صوتي عند البداية والنهاية.
 - بطاقة ختام: "تابعنا لمزيد من الحقائق" (بدون أي إشارة للقناة الأصلية)، وصورة مصغّرة تلقائية.
 - اختياري: معلومة إضافية في النهاية (`EXTRA_FACT=1`) — راجعها قبل النشر لأنها من نموذج لغوي.
@@ -28,13 +28,13 @@
 | `YT_COOKIES` | cookies.txt بصيغة Netscape من Firefox |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN` | رفع يوتيوب (طريقة الحصول عليها بالأسفل) |
 | `ANTHROPIC_API_KEY` | اختياري: أفضل جودة للترجمة |
-| `LLM_API_KEY` + Variable `LLM_BASE_URL` | بديل مجاني لكتابة السكربت (Groq: القيمة `https://api.groq.com/openai/v1`، أو Gemini بصيغة OpenAI) |
+| `LLM_API_KEY` + Variable `LLM_BASE_URL` | اختياري بديل مجاني (Groq أو Gemini بصيغة OpenAI) |
 | `GROQ_API_KEY` | اختياري: تفريغ أسرع وأدق للهندية |
 
    بدون أي مفتاح يعمل المشروع بـ faster-whisper المحلي وترجمة Google المجانية، لكن الجودة أقل.
-5. Variables اختيارية: `BRAND` (اسم قناتك، يظهر صغيراً تحت لوغوك أعلى اليمين)، `TTS_VOICE` (مثل `ar-EG-ShakirNeural` أو `ar-AE-HamdanNeural`)، `WHISPER_MODEL` (`small` أو `medium`)، `LLM_MODEL` (اسم نموذج أو عدة نماذج مفصولة بفاصلة تُجرَّب بالترتيب؛ الافتراضي مع Groq: `openai/gpt-oss-120b,llama-3.3-70b-versatile`)، `CAPTION_FONT_URL` (رابط مباشر لخط .ttf آخر للكابشن)، `END_TEXT`، `YT_PRIVACY`.
+5. Variables اختيارية: `BRAND` (اسم قناتك، يظهر صغيراً تحت لوغوك أعلى اليمين)، `TTS_VOICE` (مثل `ar-EG-ShakirNeural` أو `ar-AE-HamdanNeural`)، `WHISPER_MODEL` (`small` أو `medium`)، `END_TEXT`، `YT_PRIVACY`.
 6. **Refresh Token** (يعمل من الهاتف): Google Cloud ← فعّل YouTube Data API v3 ← أنشئ OAuth client من نوع Web application وأضف Redirect URI: `https://developers.google.com/oauthplayground` ← اجعل شاشة الموافقة In production ← افتح developers.google.com/oauthplayground ← ⚙️ ← Use your own OAuth credentials ← scope: `https://www.googleapis.com/auth/youtube.upload` ← Authorize ← Exchange authorization code ← انسخ Refresh token.
-7. شغّل الـ workflow يدوياً مع تفعيل `no_upload`، وراجع الفيديو وملف `transcript.json` (الهندي مقابل العربي) و`metadata.json` (فيه الحقائق التي استخرجها النموذج) من Artifacts.
+7. شغّل الـ workflow يدوياً مع تفعيل `no_upload`، وراجع الفيديو وملف `transcript.json` (الهندي مقابل العربي) من Artifacts.
 
 ## تنبيهات
 - خذ إذناً صريحاً من أصدقائك بإعادة نشر فيديوهاتهم مترجمة. يُفضّل أن يعطوك الملفات الأصلية بدون ترجمة محروقة.
