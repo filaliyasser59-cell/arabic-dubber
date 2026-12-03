@@ -27,18 +27,15 @@ jobs:
         with:
           deno-version: v2.x
 
-      # --- هنا كان التعليق، وقمنا بإصلاحه ---
       - name: System packages (FFmpeg with libass, fonts)
-        timeout-minutes: 10 # حد أقصى 10 دقائق لهذه الخطوة
+        timeout-minutes: 10
         run: |
-          # تسريع التحميل وإلغاء الانتظار الطويل على الخوادم البطيئة
           echo 'Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99custom-timeout
           echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
           echo 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
-          
+
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
-      # ----------------------------------------
 
       - name: Cache the Whisper model
         uses: actions/cache@v4
@@ -75,10 +72,13 @@ jobs:
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           BRAND: ${{ vars.BRAND }}
+          TTS_PROVIDER: ${{ vars.TTS_PROVIDER }}
+          GROQ_TTS_VOICE: ${{ vars.GROQ_TTS_VOICE }}
           TTS_VOICE: ${{ vars.TTS_VOICE }}
           WHISPER_MODEL: ${{ vars.WHISPER_MODEL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
+          CAPTION_COLOR: ${{ vars.CAPTION_COLOR }}
           END_TEXT: ${{ vars.END_TEXT }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
         run: |
