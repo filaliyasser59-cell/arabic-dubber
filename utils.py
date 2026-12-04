@@ -9,6 +9,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+# GitHub Actions passes every `vars.X` / `secrets.X` named in the workflow - as an EMPTY string when that variable was
+# never created. An empty value must behave exactly like "not set" (otherwise float("") or an empty voice name crashes).
+for _k in [k for k, v in os.environ.items() if not v.strip()]:
+    del os.environ[_k]
+
 ROOT = Path(__file__).resolve().parent
 WORK = Path(os.getenv("WORK_DIR", ROOT / "work"))
 OUT = Path(os.getenv("OUT_DIR", ROOT / "output"))
