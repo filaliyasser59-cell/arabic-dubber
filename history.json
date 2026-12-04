@@ -125,10 +125,16 @@
       "date": "2026-12-04T14:45:10+00:00",
       "title": "Hot Air Balloon 😨",
       "youtube": null
+    },
+    "3EuJrtgN3VQ": {
+      "channel": "Dastan",
+      "date": "2026-12-04T14:59:58+00:00",
+      "title": "Why Lions Don't Attack Humans 🦁",
+      "youtube": null
     }
   },
   "channel_last_used": {
-    "Dastan": "2026-12-04T14:45:10+00:00"
+    "Dastan": "2026-12-04T14:59:58+00:00"
   },
   "failed": {
     "eAHxurpY6Hs": 2,
@@ -141,7 +147,7 @@
     "nGrun9cLZu8": 2,
     "FoSQRZdx4kg": 2
   },
-  "counter": 21,
+  "counter": 22,
   "recent_cta": [
     "?هل تريد معرفة أسرار أخرى اشترك الآن وتابعنا",
     "?هل استمتعت بالغوص الآن، اشترك لمزيد من الأسرار",
@@ -149,10 +155,11 @@
     "شكراً لمشاهدتك، اضغط زر الاشتراك وضع إعجاباً ليصلك المزيد من الأسرار.",
     "لا تذهب قبل أن تضغط لايك وتشترك، فأمامنا الكثير من الحقائق المدهشة.",
     "إذا أعجبك الفضل، اضغط لايك واشترك لتصلك المزيد من الحيل!",
-    "هل أدهشتك هذه المعلومة؟ اضغط إعجاب واشترك حتى تصلك الحقيقة التالية."
+    "هل أدهشتك هذه المعلومة؟ اضغط إعجاب واشترك حتى تصلك الحقيقة التالية.",
+    "هناك الكثير من الأسرار بانتظارك، فاشترك في القناة ولا تنسَ الإعجاب!"
   ],
   "cps": {
-    "groq:canopylabs/orpheus-arabic-saudi:fahad": 10.46,
+    "groq:canopylabs/orpheus-arabic-saudi:fahad": 11.08,
     "groq:canopylabs/orpheus-arabic-saudi:abdullah": 13.58,
     "groq:canopylabs/orpheus-arabic-saudi:sultan": 9.8
   }
