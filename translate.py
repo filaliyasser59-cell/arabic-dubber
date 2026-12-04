@@ -45,64 +45,78 @@ CTA_STYLES = [
     "start with a question to the viewer, then the ask",
 ]
 
-SYSTEM = ("You are a senior Arabic scriptwriter for viral short videos (TikTok, Reels, Shorts). "
+SYSTEM = ("You are a senior Arabic editor and scriptwriter for short videos. Accuracy comes first: you never change the "
+          "meaning of what the original speaker said and you never write a word you are not sure exists in Arabic. "
           "You answer with one valid JSON object and nothing else.")
 
-UNDERSTAND_PROMPT = """Prepare the facts of a short video for a scriptwriter.
-Below are the title and the speech-to-text transcript ({lang}) of a short "facts" video, cut into timed segments.
-The transcript contains recognition mistakes (wrong words, broken names): repair them using the title and common sense.
+UNDERSTAND_PROMPT = """Prepare the content of a short video for an Arabic scriptwriter.
+You get the title, the speech-to-text transcript ({lang}) cut into numbered beats, and an English translation of the same
+speech made by a second speech model. Both come from automatic recognition and contain mistakes: compare them with each
+other, with the title and with common sense, and work out what the speaker REALLY said.
 Return ONLY JSON:
 {{"topic": "what the video is about, one English sentence",
- "facts": ["every distinct fact or claim in clear English, in the order told; numbers and names exact; skip filler such as 'follow for more'"],
- "names": {{"name or term as in the video (Latin letters)": "its usual Arabic spelling, or the Arabic word when one exists"}},
- "unsure": ["parts of the transcript that look wrong or unclear (may be empty)"]}}
+ "facts": ["EVERY statement of the speaker, one per item, as a clear English sentence, in the order told. Keep all
+   details: numbers, names, places, causes, steps, comparisons, warnings. Do not add anything the speaker did not say
+   and do not drop anything. Skip only pure filler such as 'follow for more'."],
+ "names": {{"name or technical term as the speaker says it": "the usual Arabic word or spelling"}},
+ "unsure": ["parts that remain unclear (may be empty)"]}}
 TITLE: {title}
-SEGMENTS:
+ENGLISH TRANSLATION BY THE SECOND MODEL: {english}
+BEATS:
 """
 
 WRITE_PROMPT = """Write the Arabic voice-over for a short vertical video that lasts {seconds} seconds.
-This is NOT a translation. Re-tell the information in your own words, the way a gifted Arabic storyteller would, so
-it feels written by a native creator for an Arab audience.
+Your job is to RE-TELL, in excellent simple Arabic, exactly what the original speaker said - the same meaning, the same
+details, the same order. A friend of the speaker will compare your script with the original, so it must be faithful.
 
-VIDEO BRIEF
-topic: {topic}
-facts (keep every one of them, in this order): {facts}
-Arabic spelling of names: {names}
+WHAT THE SPEAKER SAID (keep every item, in this order): {facts}
+Topic: {topic}
+Arabic words for names / terms: {names}
 
-LENGTH - the most important rule. The narration is spoken from the very first second to the very last one, with NO
-silent stretch. Write between {min_chars} and {max_chars} Arabic characters in total (spaces included), aim for about
-{target_chars}. Count carefully: a script that is too short leaves half of the video without a voice.
-To fill the time, tell the story richly: explain why the fact matters, describe it vividly, ask short rhetorical
-questions, build suspense, compare, and finish with a punchy recap. You may add well-known background ONLY when you
-are 100% sure it is true. Never invent numbers, dates, names, quotes or statistics that are not in the facts.
+FAITHFULNESS - the most important rules
+- Every sentence must come from the items above. Never add facts, numbers, names, places, examples or claims that are
+  not there. Never drop an item and never change what it means.
+- Plain words only: use the common vocabulary of an Arab news presenter. No rare, poetic, old-fashioned or invented words.
+  NEVER create an Arabic word that merely sounds or looks like a {lang} or English word. When a term has no common Arabic
+  equivalent, explain its meaning in a few simple words instead.
+- Write every word with correct spelling (for example الإنسان, never إنساء). Re-read each sentence before answering:
+  a sentence a native speaker would find strange or unclear must be rewritten.
 
-STYLE
-- Simple, clear, spoken Arabic every Arab viewer understands at once (light Modern Standard, no bookish words).
-  Never literal, never stiff, nothing that sounds machine-translated.
-- ONE story with rhythm: a gripping opening sentence, short punchy sentences (max 14 words each), a surprising payoff.
-  Link sentences naturally (لكن، والأغرب، السبب؟ ...). Vary how sentences start. At most two direct-address phrases
-  such as "هل تعلم" / "تخيل".
-- Arabic script only: no English or {lang} letters, no transliteration junk. Use the spellings above for names.
-  Write numbers below eleven as words.
-- Use commas, periods and question marks: the captions break on them.
-- Never mention the original video, the channel, translation or "the video".
-- NO like / subscribe / follow request inside "sentences": the closing call to action is a separate field.
+LENGTH: the narration is spoken from the first second to the last one. Write between {min_chars} and {max_chars} Arabic
+characters in total (spaces included), aim for about {target_chars}. When the faithful telling is shorter than that, fill the
+time ONLY by: explaining an item again in simpler words, linking items with their cause and effect (only when the items say
+so), short rhetorical questions, and a final recap of what was said. When it is longer, make sentences tighter but keep
+every item.
+
+STYLE: an energetic, enthusiastic storyteller who is excited to share this. Short spoken sentences (max 14 words), a
+gripping first sentence, a satisfying last one, varied sentence openings, exclamations and questions where natural.
+Simple Modern Standard Arabic every Arab viewer understands at once, never stiff, never word-by-word. Arabic letters only:
+no Latin / {lang} letters. Numbers below eleven as words. Use , . ? ! so the captions break well. Do not mention the
+original video, the channel or translation. NO like / subscribe request inside "sentences".
 
 FIELDS
-- "sentences": list of the spoken sentences, in order (usually 8-30).
-- "cta": ONE closing spoken line (8-18 words) asking the viewer to like and subscribe; it must contain a form of the
-  word "اشترك". Style for THIS video: {cta_style}. It must feel fresh and natural and must NOT repeat or closely
-  copy any of these recent lines: {recent}
-- "hook": a curiosity-sparking Arabic opening line, max 6 words, not a copy of sentence 1.
-- "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (each 1-3 words, 5 words max in total):
-  line 1 names the subject, line 2 is the shocking / curious twist (e.g. ["قواقع الحوت", "سر لا يُفهم"]). Bold, clickable,
-  no punctuation except ? or !, no emoji.
+- "sentences": the spoken sentences, in order (usually 8-30).
+- "cta": ONE closing line (8-18 words) asking the viewer to like and subscribe; it must contain a form of "اشترك".
+  Style for THIS video: {cta_style}. It must NOT repeat or closely copy any of these recent lines: {recent}
+- "hook": a curiosity-sparking Arabic opening line, max 6 words, true to the video, not a copy of sentence 1.
+- "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (1-3 words each, 5 words max in total):
+  line 1 names the subject, line 2 is the curious twist (e.g. ["قواقع الحوت", "سر لا يُفهم"]). True to the video.
 - "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
 - "hashtags": 5 short words (Arabic or English) without '#', use _ instead of spaces.
 Return ONLY JSON: {{"sentences": ["..."], "cta": "...", "hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
-
-For reference only - what the original said and roughly when (do NOT translate it word by word):
 """
+
+PROOF_PROMPT = """You are a meticulous Arabic copy-editor with a native ear. Below are (1) what the original speaker said, in
+English, and (2) the Arabic voice-over script written from it. Fix the script:
+1. Correct every spelling, hamza, letter and grammar mistake, and any word that does not exist or is a strange guess at a
+   foreign word (for example "إنساء" must be "إنسان").
+2. Replace rare, unclear or unnatural words with common clear ones.
+3. Any sentence that says something the speaker did not say, or changes what he said, must be rewritten to match the facts;
+   if a fact is missing from the script, add it in the right place.
+4. Keep the energetic tone, the order, the number of sentences (+-2) and the total length (+-10%).
+{flags}Return ONLY JSON: {{"sentences": ["..."], "notes": "what you fixed, in a few words"}}
+WHAT THE SPEAKER SAID: {facts}
+SCRIPT: """
 
 
 # ---------------------------------------------------------------- LLM access
@@ -137,7 +151,7 @@ def _post(url, headers, payload):
     return r
 
 
-def _call(model, prompt, temperature):
+def _call(model, prompt, temperature, effort="medium"):
     """One request -> parsed JSON object. Anthropic (ANTHROPIC_API_KEY) or any OpenAI-compatible API
     (LLM_API_KEY + LLM_BASE_URL: Groq, Gemini...)."""
     if os.getenv("ANTHROPIC_API_KEY"):
@@ -154,7 +168,7 @@ def _call(model, prompt, temperature):
                 "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
         extras = {"response_format": {"type": "json_object"}}
         if "gpt-oss" in model:
-            extras["reasoning_effort"] = "low"
+            extras["reasoning_effort"] = effort
         r = _post(url, headers, {**body, **extras})
         if r.status_code == 400:                    # this model/provider does not know the extras: plain request
             r = _post(url, headers, body)
@@ -168,7 +182,7 @@ def _call(model, prompt, temperature):
     return json.loads(m.group(0))
 
 
-def ask(prompt, validate=None, temperature=0.6):
+def ask(prompt, validate=None, temperature=0.6, effort="medium"):
     """Validated JSON from the first model that gives a usable answer (2 tries per model, the second one with the
     reason for the rejection). None when nothing works or no key is set."""
     if not (os.getenv("ANTHROPIC_API_KEY") or (os.getenv("LLM_API_KEY") and os.getenv("LLM_BASE_URL"))):
@@ -177,7 +191,7 @@ def ask(prompt, validate=None, temperature=0.6):
         note = ""
         for _ in range(2):
             try:
-                data = _call(model, prompt + note, temperature)
+                data = _call(model, prompt + note, temperature, effort)
             except Exception as e:  # noqa: BLE001
                 log.warning("LLM %s failed: %s", model, str(e)[:200])
                 break                               # next model
@@ -191,13 +205,50 @@ def ask(prompt, validate=None, temperature=0.6):
 
 
 # ---------------------------------------------------------------- the two passes
-def understand(segs, title):
+def understand(segs, title, english=""):
     """Pass 1: {"topic", "facts", "names"} (empty dict when it fails - pass 2 then works from the raw transcript)."""
     items = [{"i": i, "text": s["text"]} for i, s in enumerate(segs)]
-    data = ask(UNDERSTAND_PROMPT.format(lang=LANG_NAME, title=title) + json.dumps(items, ensure_ascii=False),
+    data = ask(UNDERSTAND_PROMPT.format(lang=LANG_NAME, title=title, english=english or "(not available)")
+               + json.dumps(items, ensure_ascii=False),
                validate=lambda d: None if isinstance(d.get("facts"), list) and d["facts"] else "no facts list",
-               temperature=0.2)
+               temperature=0.1, effort="medium")
     return data or {}
+
+
+def spell_flags(sentences):
+    """Words a real Arabic spell-checker (hunspell-ar, installed by the workflow) does not know: the proofreader decides
+    which are real mistakes. [] when hunspell is not installed."""
+    import subprocess
+    text = "\n".join(re.sub(r"[\u064B-\u0652\u0640]", "", s) for s in sentences)
+    try:
+        out = subprocess.run(["hunspell", "-d", "ar", "-l"], input=text, capture_output=True, text=True, timeout=30).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    return sorted({w for w in out.split() if len(w) > 2})[:40]
+
+
+def proofread(sentences, facts, total):
+    """Pass 3: an independent Arabic editor pass (typos, odd words, faithfulness). Returns the better script."""
+    flags = spell_flags(sentences)
+    note = (f"A spell-checker flagged these words (some may be fine proper names): {json.dumps(flags, ensure_ascii=False)}\n"
+            if flags else "")
+
+    def valid(d):
+        s = d.get("sentences")
+        if not isinstance(s, list) or abs(len(s) - len(sentences)) > 3:
+            return "wrong number of sentences"
+        s = [str(x).strip() for x in s]
+        if any(not AR.search(x) or FOREIGN.search(x) for x in s):
+            return "every sentence must be Arabic only"
+        n = sum(len(x) for x in s)
+        return None if 0.85 * total <= n <= 1.15 * total else f"length changed too much ({n} vs {total} characters)"
+    data = ask(PROOF_PROMPT.format(flags=note, facts=json.dumps(facts, ensure_ascii=False))
+               + json.dumps(sentences, ensure_ascii=False), validate=valid, temperature=0.1, effort="medium")
+    if not data:
+        log.warning("proofreading pass failed - keeping the first version")
+        return sentences
+    log.info("proofread: %s", str(data.get("notes") or "")[:160])
+    return [str(x).strip() for x in data["sentences"] if str(x).strip()]
 
 
 def check(data, lo, hi, recent, soft):
@@ -219,7 +270,7 @@ def check(data, lo, hi, recent, soft):
     total = sum(len(str(x).strip()) for x in sents)
     if total < lo * f_lo:
         return (f"the narration has only {total} characters but it must have between {lo} and {hi}: it is too short and "
-                f"would leave the video silent. Expand it (more vivid explanation, suspense, a recap) without inventing facts")
+                f"would leave the video silent. Lengthen it ONLY by explaining the same items again in simpler words, linking them, short questions and a recap - never by adding new facts")
     if total > hi * f_hi:
         return f"the narration has {total} characters but it must have between {lo} and {hi}: shorten it"
     cta = str(data.get("cta") or "").strip()
@@ -262,27 +313,37 @@ def pick_cta(recent):
     return random.choice(fresh)
 
 
-def localize(segs, title, duration, recent_cta=(), cps=None):
-    """-> {"sentences": [...], "cta", "hook", "title", "description", "hashtags", "facts"}
-    The narration is written to fill the whole `duration` (seconds) of the video."""
+def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
+    """-> {"sentences": [...], "cta", "hook", "thumb", "title", "description", "hashtags", "facts"}
+    1) understand what the speaker really said (Hindi + Whisper's English)  2) re-tell it faithfully in Arabic with the
+    length of the video  3) independent proofreading (typos, odd words, faithfulness)."""
     recent = list(recent_cta)[-6:]
     window = max(4.0, duration - 0.5)
     target = int(max(2.0, window - 1.2) * (cps or CPS))     # cps = measured speed of the chosen voice (see dub.calibrate)
-    lo, hi = int(target * 0.88), int(target * 1.12)
+    keyed = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY"))
+    brief = understand(segs, title, english) if keyed else {}
+    facts = brief.get("facts") or []
+    faithful = sum(len(str(f)) for f in facts)               # roughly what a faithful telling needs
+    lo = int(min(0.88 * target, 2.0 * faithful)) if faithful else int(0.88 * target)
+    lo = max(lo, 80)
+    hi = max(int(1.12 * target), int(lo * 1.15))
     items = [{"at": round(s["start"]), "said": s["text"]} for s in segs]
-    brief = understand(segs, title) if (os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY")) else {}
     prompt = WRITE_PROMPT.format(
         seconds=int(round(duration)), lang=LANG_NAME, topic=brief.get("topic") or title,
-        facts=json.dumps(brief["facts"], ensure_ascii=False) if brief.get("facts")
-        else f'(not prepared - work out the facts yourself from the "said" texts and the title: {title})',
-        names=json.dumps(brief.get("names") or {}, ensure_ascii=False), min_chars=lo, max_chars=hi, target_chars=target,
-        cta_style=random.choice(CTA_STYLES), recent=json.dumps(recent, ensure_ascii=False) if recent else "(none)"
-    ) + json.dumps(items, ensure_ascii=False)
+        facts=json.dumps(facts, ensure_ascii=False) if facts
+        else f'(not prepared - work out what was said from the transcript below and the title: {title}; English: {english})',
+        names=json.dumps(brief.get("names") or {}, ensure_ascii=False), min_chars=lo, max_chars=hi,
+        target_chars=max(lo, min(target, hi)), cta_style=random.choice(CTA_STYLES),
+        recent=json.dumps(recent, ensure_ascii=False) if recent else "(none)") + \
+        ("" if facts else "\nTRANSCRIPT: " + json.dumps(items, ensure_ascii=False))
     soft = {"n": 0}
-    data = ask(prompt, validate=lambda d: check(d, lo, hi, recent, soft), temperature=0.8)
+    data = ask(prompt, validate=lambda d: check(d, lo, hi, recent, soft), temperature=0.3, effort="medium")
     if data is None:
         log.warning("no usable script from the LLM - falling back to a literal Google Translate")
         data = fallback(segs, title, recent)
+    else:
+        sents = [str(x).strip() for x in data["sentences"] if str(x).strip()]
+        data["sentences"] = proofread(sents, facts or [english or title], sum(len(x) for x in sents))
     data["sentences"] = [str(x).strip() for x in data["sentences"] if str(x).strip()]
     data["cta"] = str(data.get("cta") or "").strip() or pick_cta(recent)
     hook = str(data.get("hook") or "").strip().strip("\"'«»")
@@ -296,7 +357,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None):
     data["title"] = str(data.get("title") or data["hook"]).strip()[:65]
     data["description"] = str(data.get("description") or "").strip()
     data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
-    data["facts"] = brief.get("facts") or []
+    data["facts"] = facts
     log.info("script: %d sentences, %d characters (target %d for %.0f s)", len(data["sentences"]),
              sum(len(x) for x in data["sentences"]), target, duration)
     return data
