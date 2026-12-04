@@ -182,6 +182,7 @@ def text_width(font, text, size):
     """Width in pixels of one line of Arabic text. With libraqm Pillow measures the connected letters; without it
     (the usual case on GitHub runners) Pillow would measure every letter in its wide isolated form, about 2x too wide,
     so a calibrated estimate for connected Arabic text (Cairo Bold) is used instead."""
+    text = re.sub("[\u064B-\u0652\u0640]", "", text)
     if not _RAQM:
         from PIL import features
         _RAQM.append(bool(features.check("raqm")))
@@ -235,7 +236,7 @@ def ass_header(font):
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
         st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
-        st("Hook", 118, WHITE, WHITE, DARK, "&H80000000", 1, 10, 4, 5),
+        st("Hook", 76, WHITE, WHITE, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
         st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
         st("ThumbA", 140, WHITE, WHITE, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
         st("ThumbB", 140, GOLD, GOLD, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
@@ -272,11 +273,25 @@ def end_times(job):
     return t_end, t_end + 2.2, t_end + 3.0, t_end + job["end_len"]
 
 
+def hook_events(font, text, t0=0.3, t1=3.3, fs=76, y=330):
+    """Opening hook: a dark rounded banner with a thin gold frame and white text, sitting in the upper third (not over the
+    middle of the picture). It slides down with a small pop, stays ~3 s and fades out."""
+    tw = text_width(font, text, fs)
+    if tw > 860:
+        fs = int(fs * 860 / tw)
+        tw = text_width(font, text, fs)
+    ph, pw = int(fs * 1.5), tw + 2 * 48
+    anim = (f"\\an5\\move(540,{y - 40},540,{y},0,420)\\fad(220,300)\\fscx86\\fscy86"
+            f"\\t(0,300,\\fscx104\\fscy104)\\t(300,460,\\fscx100\\fscy100)")
+    return [dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H00C4FF&\\1a&H00&}}{rrect(pw + 12, ph + 12, (ph + 12) / 2)}", 3),
+            dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H1F120C&\\1a&H1A&}}{rrect(pw, ph, ph / 2)}", 4),
+            dlg(t0, t1, "Hook", f"{{{anim}\\fs{fs}}}{rtl(text)}", 5)]
+
+
 def make_ass(font, job, T, anchor=None):
     out = [ass_header(font)]
     out += caption_events_ass(font, job["timeline"], anchor) + caption_events_ass(font, [job["cta"]])
-    out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}"
-                                      f"{rtl(job['hook'])}", 2))
+    out += hook_events(font, job["hook"])
     out.append(badge_line(job, T))
     out.append(brand_line(job, T))
     # end card texts (the pictures - logo, pills, icons - are overlays made in make_endcard_assets)
