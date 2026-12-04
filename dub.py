@@ -1,6 +1,8 @@
 """Step 4: Arabic voice-over.
 
-Voice engines (TTS_PROVIDER=auto|groq|edge):
+Voice engines (TTS_PROVIDER=auto|gemini|groq|edge; auto = the first one that has a key, in this order):
+  gemini - Google Gemini TTS (very human, understands the sentence so it reads words like "أُسود" correctly, can be told
+         how to speak). Free: about 10 requests/day per model; ONE request = the whole video.
   groq - Groq "Orpheus Arabic" (human-sounding, free tier, uses your GROQ_API_KEY). Free limits: 10 requests/minute,
          100 requests and ~3,600 characters per day, so the calls are paced and the script length is calibrated.
   edge - Microsoft edge-tts (free, unlimited, but more robotic). Automatic fallback when Groq fails or is out of quota.
@@ -21,6 +23,13 @@ from utils import log, retry, run
 
 SR = 48000
 PROVIDER = os.getenv("TTS_PROVIDER", "auto").lower()
+GEMINI_VOICE = os.getenv("GEMINI_TTS_VOICE", "Puck")     # Puck (upbeat), Fenrir (excitable), Charon, Orus, Kore, Zephyr...
+GEMINI_MODELS = [m.strip() for m in os.getenv(
+    "GEMINI_TTS_MODELS", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview,"
+    "gemini-2.5-flash-preview-tts").split(",") if m.strip()]    # each model has its own free daily quota: they are tried in order
+GEMINI_STYLE = os.getenv("GEMINI_TTS_STYLE", "Say this in an energetic, warm, enthusiastic Arabic storyteller voice, clearly "
+                         "and at a lively pace, pronouncing every word exactly as written: ")
+GEMINI_CPS = float(os.getenv("GEMINI_CPS", "14"))        # first-run guess of its speed (characters/second); learned afterwards
 GROQ_MODEL = os.getenv("GROQ_TTS_MODEL", "canopylabs/orpheus-arabic-saudi")
 GROQ_VOICE = os.getenv("GROQ_TTS_VOICE", "abdullah")     # abdullah, fahad, sultan (male) | lulwa, noura, aisha (female)
 GROQ_INTERVAL = float(os.getenv("GROQ_TTS_INTERVAL", "6.5"))   # seconds between Groq calls (limit: 10 per minute)
@@ -123,15 +132,123 @@ def _edge(text, out):
         gTTS(text=text, lang="ar").save(str(out))
 
 
+def gemini_key():
+    """GEMINI_API_KEY, or the LLM key when the LLM is Gemini too (then one key does everything)."""
+    if os.getenv("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"]
+    if "generativelanguage" in os.getenv("LLM_BASE_URL", "") and os.getenv("LLM_API_KEY"):
+        return os.environ["LLM_API_KEY"]
+    return ""
+
+
+def _raw_pcm(data, rate):
+    p = subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "-", "-af",
+                        "aresample=48000", "-f", "s16le", "-"], input=data, capture_output=True, check=True)
+    return np.frombuffer(p.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def _gemini_pcm(text, work):
+    """One Gemini TTS request -> 48 kHz mono float32. Tries each model (every model has its own free daily quota)."""
+    import base64
+    import re
+    last = "no model tried"
+    for model in GEMINI_MODELS:
+        daily = False
+        for styled in ((True, False) if GEMINI_STYLE else (False,)):
+            if daily:
+                break
+            body = {"contents": [{"role": "user", "parts": [{"text": (GEMINI_STYLE if styled else "") + text}]}],
+                    "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                        "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": GEMINI_VOICE}}}}}
+            for attempt in range(4):
+                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                  headers={"x-goog-api-key": gemini_key()}, json=body, timeout=240)
+                if r.status_code == 429:
+                    if re.search(r"per ?day|PerDay", r.text):
+                        last = f"{model}: daily free quota used up"
+                        daily = True
+                        break
+                    m = re.search(r"retry in ([\d.]+)s|\"retryDelay\": \"(\d+)", r.text)
+                    wait = float(next((g for g in (m.groups() if m else ()) if g), 25))
+                    log.warning("Gemini TTS rate limit - waiting %.0f s", wait)
+                    time.sleep(min(70, wait + 2))
+                    continue
+                if r.status_code >= 500:
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                if r.status_code != 200:
+                    last = f"{model}: HTTP {r.status_code} {r.text[:160]}"
+                    break
+                try:
+                    part = next(p for p in r.json()["candidates"][0]["content"]["parts"]
+                                if p.get("inlineData") or p.get("inline_data"))
+                    blob = part.get("inlineData") or part.get("inline_data")
+                    data = base64.b64decode(blob["data"])
+                    mime = blob.get("mimeType") or blob.get("mime_type") or ""
+                except (KeyError, StopIteration, IndexError, TypeError):
+                    last = f"{model}: no audio in the answer ({r.text[:120]})"
+                    break
+                if data[:4] == b"RIFF":
+                    f = work / "gemini_tts.wav"
+                    f.write_bytes(data)
+                    pcm = load_pcm(f)
+                else:
+                    rate = re.search(r"rate=(\d+)", mime)
+                    pcm = _raw_pcm(data, int(rate.group(1)) if rate else 24000)
+                if len(pcm) / SR < max(1.5, len(text) / 40):
+                    last = f"{model}: audio far too short"
+                    break
+                return pcm
+    raise RuntimeError("Gemini TTS failed - " + last)
+
+
+def split_clip(pcm, texts):
+    """Cut ONE long narration into one clip per text. The cut points start at the proportional position of each
+    sentence and snap to the best nearby pause (sentence ends have longer pauses than commas)."""
+    n = len(texts)
+    if n == 1:
+        return [trim_silence(pcm)]
+    fr = int(0.02 * SR)
+    m = len(pcm) // fr
+    rms = np.sqrt((pcm[:m * fr].reshape(m, fr) ** 2).mean(axis=1))
+    sil = rms < max(0.01, 0.06 * float(np.percentile(rms, 95)))
+    runs, i = [], 0
+    while i < m:
+        if sil[i]:
+            j = i
+            while j < m and sil[j]:
+                j += 1
+            if j - i >= 8 and i > 0 and j < m:                 # an inner pause of at least 0.16 s
+                runs.append(((i + j) / 2 * 0.02, (j - i) * 0.02))
+            i = j
+        else:
+            i += 1
+    voiced = np.flatnonzero(~sil)
+    lead, tail = (voiced[0] * 0.02, (voiced[-1] + 1) * 0.02) if len(voiced) else (0.0, len(pcm) / SR)
+    w = [len(t) + (6 if t[-1:] in ".!?؟…" else 2) for t in texts]
+    cum, cuts, last = 0, [], lead
+    for k in range(n - 1):
+        cum += w[k]
+        est = lead + (tail - lead) * cum / sum(w)
+        near = [(d - 0.3 * abs(c - est), c) for c, d in runs if abs(c - est) <= max(1.5, 0.12 * (tail - lead)) and c > last + 0.3]
+        cut = max(near)[1] if near else est
+        cuts.append(cut)
+        last = cut
+    edges = [0.0] + cuts + [len(pcm) / SR]
+    return [trim_silence(pcm[int(a * SR):int(b * SR)]) for a, b in zip(edges[:-1], edges[1:])]
+
+
 def providers():
     if PROVIDER == "edge":
         return ["edge"]
-    if PROVIDER == "groq":
-        return ["groq", "edge"]
-    return (["groq"] if os.getenv("GROQ_API_KEY") else []) + ["edge"]
+    if PROVIDER in ("gemini", "groq"):
+        return [PROVIDER, "edge"]
+    return (["gemini"] if gemini_key() else []) + (["groq"] if os.getenv("GROQ_API_KEY") else []) + ["edge"]
 
 
 def voice_key(provider):
+    if provider == "gemini":
+        return f"gemini:{GEMINI_VOICE}"
     return f"groq:{GROQ_MODEL}:{GROQ_VOICE}" if provider == "groq" else f"edge:{VOICE}:{TTS_RATE}"
 
 
@@ -150,13 +267,26 @@ def synth(text, tag, work, provider):
     return trim_silence(load_pcm(f))
 
 
+def synth_all(texts, cta, work, provider):
+    """(clips, cta_clip) for the given engine. Gemini speaks everything in ONE request (the free quota is per request)
+    and the result is cut at the pauses; the other engines speak sentence by sentence."""
+    if provider == "gemini":
+        pcm = _gemini_pcm("\n".join(list(texts) + [cta]), work)
+        parts = split_clip(pcm, list(texts) + [cta])
+        return parts[:-1], parts[-1]
+    return [synth(t, i, work, provider) for i, t in enumerate(texts)], synth(cta, "cta", work, provider)
+
+
 def calibrate(stored, work):
     """Characters per second the chosen voice speaks at natural speed. Remembered in `stored` (history.json), so the
-    probe (one short request) is only needed the first time - the script is then written to the right length."""
+    probe (one short request) is only needed the first time - the script is then written to the right length.
+    Gemini gets no probe (its free quota is counted in requests): a default guess is used until the first video."""
     for prov in providers():
         key = voice_key(prov)
         if stored.get(key):
             return float(stored[key])
+        if prov == "gemini":
+            return GEMINI_CPS
         try:
             x = synth(PROBE, "probe", work, prov)
             stored[key] = round(len(PROBE) / (len(x) / SR), 2)
@@ -178,8 +308,7 @@ def build_voice(sentences, cta, duration, out_wav, work):
     clips, cx, used = None, None, None
     for prov in providers():
         try:
-            clips = [synth(t, i, work, prov) for i, t in enumerate(texts)]
-            cx = synth(str(cta).strip(), "cta", work, prov)
+            clips, cx = synth_all(texts, str(cta).strip(), work, prov)
             used = prov
             break
         except Exception as e:  # noqa: BLE001
