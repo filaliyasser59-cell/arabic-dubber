@@ -81,6 +81,9 @@ FAITHFULNESS - the most important rules
   equivalent, explain its meaning in a few simple words instead.
 - Write every word with correct spelling (for example الإنسان, never إنساء). Re-read each sentence before answering:
   a sentence a native speaker would find strange or unclear must be rewritten.
+- A voice engine reads the script aloud. For EVERY word that can be read in more than one way, write the short vowel marks
+  (tashkeel) on THAT word only, e.g. the animals "أُسُود" (not the colour أَسْوَد), "عِلْم" vs "عَلَم", "مَلِك" vs "مَلَك",
+  "حُبّ" vs "حَبّ". Plural of أسد is أُسُود, singular is أَسَد. No tashkeel on words that are not ambiguous.
 
 LENGTH: the narration is spoken from the first second to the last one. Write between {min_chars} and {max_chars} Arabic
 characters in total (spaces included), aim for about {target_chars}. When the faithful telling is shorter than that, fill the
@@ -98,7 +101,8 @@ FIELDS
 - "sentences": the spoken sentences, in order (usually 8-30).
 - "cta": ONE closing line (8-18 words) asking the viewer to like and subscribe; it must contain a form of "اشترك".
   Style for THIS video: {cta_style}. It must NOT repeat or closely copy any of these recent lines: {recent}
-- "hook": a curiosity-sparking Arabic opening line, max 6 words, true to the video, not a copy of sentence 1.
+- "hook": a curiosity-sparking Arabic opening line, max 6 words, that names the REAL subject of this video (for example
+  "الأسود تفعل هذا لسبب غريب!"). Never a generic phrase such as "معلومة لن تصدقها". Not a copy of sentence 1.
 - "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (1-3 words each, 5 words max in total):
   line 1 names the subject, line 2 is the curious twist (e.g. ["قواقع الحوت", "سر لا يُفهم"]). True to the video.
 - "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
@@ -111,6 +115,8 @@ English, and (2) the Arabic voice-over script written from it. Fix the script:
 1. Correct every spelling, hamza, letter and grammar mistake, and any word that does not exist or is a strange guess at a
    foreign word (for example "إنساء" must be "إنسان").
 2. Replace rare, unclear or unnatural words with common clear ones.
+   Every word that can be read in two ways (أُسُود lions vs أَسْوَد black, عِلْم vs عَلَم, مَلِك vs مَلَك...) must carry the
+   correct tashkeel on that word, because a voice engine reads this text aloud; do not add tashkeel anywhere else.
 3. Any sentence that says something the speaker did not say, or changes what he said, must be rewritten to match the facts;
    if a fact is missing from the script, add it in the right place.
 4. Keep the energetic tone, the order, the number of sentences (+-2) and the total length (+-10%).
