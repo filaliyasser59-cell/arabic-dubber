@@ -120,59 +120,30 @@ SCRIPT: """
 
 
 # ---------------------------------------------------------------- LLM access
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-GROQ_URL = "https://api.groq.com/openai/v1"
-GROQ_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]
-
-
-def _default_models(base):
+def _models():
+    forced = [m.strip() for m in os.getenv("LLM_MODEL", "").split(",") if m.strip()]
+    if forced:
+        return forced
+    if os.getenv("ANTHROPIC_API_KEY"):
+        return ["claude-sonnet-5-5"]
+    base = os.getenv("LLM_BASE_URL", "")
     if "groq" in base:
-        return GROQ_MODELS                               # tried in this order
+        return ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]    # tried in this order
     if "googleapis" in base:
-        return ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        return ["gemini-2.5-flash"]
     return ["llama-3.3-70b-versatile"]
 
 
-def _providers():
-    """Every LLM that can be used, in order of preference. When the first one fails (quota, wrong model name, outage...)
-    the next one is tried, so a free GROQ_API_KEY alone is already a safety net for the whole script-writing step.
-    LLM_MODEL (comma separated) applies to the first provider only: model names are not portable between providers."""
-    forced = [m.strip() for m in os.getenv("LLM_MODEL", "").split(",") if m.strip()]
-    out = []
-    if os.getenv("ANTHROPIC_API_KEY"):
-        out.append({"name": "anthropic", "kind": "anthropic", "key": os.environ["ANTHROPIC_API_KEY"],
-                    "base": "", "models": forced or ["claude-sonnet-5-5"]})
-    key, base = os.getenv("LLM_API_KEY", ""), os.getenv("LLM_BASE_URL", "").strip()
-    if key and not base:                                 # the Variable LLM_BASE_URL is missing: guess it from the key
-        base = GEMINI_URL if key.startswith("AIza") else GROQ_URL if key.startswith("gsk_") else ""
-        if base:
-            log.warning("LLM_BASE_URL is not set - guessed %s from the key", base)
-        else:
-            log.warning("LLM_API_KEY is set but LLM_BASE_URL is not: add the Variable LLM_BASE_URL (see README)")
-    if key and base:
-        out.append({"name": "gemini" if "googleapis" in base else "groq" if "groq" in base else "custom",
-                    "kind": "openai", "key": key, "base": base,
-                    "models": forced if (forced and not out) else _default_models(base)})
-    gkey = os.getenv("GROQ_API_KEY", "")
-    if gkey and not (key == gkey and "groq" in base):    # free safety net with the Groq key already used for Whisper / TTS
-        out.append({"name": "groq", "kind": "openai", "key": gkey, "base": GROQ_URL, "models": GROQ_MODELS})
-    return out
-
-
 def _post(url, headers, payload):
-    """POST with retries on rate limits / server errors (honours Retry-After). A DAILY quota error is returned at once:
-    waiting a minute would not help."""
-    for i in range(5):
+    """POST with retries on rate limits / server errors (honours Retry-After)."""
+    for i in range(4):
         r = requests.post(url, headers=headers, json=payload, timeout=150)
-        if r.status_code in (429, 500, 502, 503, 504) and i < 4:
-            body = re.sub(r"[^a-z]", "", r.text.lower())
-            if r.status_code == 429 and ("perday" in body or "daily" in body):
-                return r
+        if r.status_code in (429, 500, 502, 503, 504) and i < 3:
             try:
                 wait = float(r.headers.get("retry-after") or 0)
             except ValueError:
                 wait = 0
-            wait = min(65, wait or 8 * 2 ** i)
+            wait = min(60, wait or 6 * 2 ** i)
             log.warning("LLM busy (%d) - waiting %.0f s", r.status_code, wait)
             time.sleep(wait + random.uniform(0, 2))
             continue
@@ -180,36 +151,31 @@ def _post(url, headers, payload):
     return r
 
 
-def _check(r):
-    """raise_for_status, but with the provider's own explanation in the message (it ends up in the log)."""
-    if r.status_code >= 400:
-        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-
-
-def _call(p, model, prompt, temperature, effort="medium"):
-    """One request -> parsed JSON object. Anthropic or any OpenAI-compatible API (Gemini, Groq...)."""
-    if p["kind"] == "anthropic":
+def _call(model, prompt, temperature, effort="medium"):
+    """One request -> parsed JSON object. Anthropic (ANTHROPIC_API_KEY) or any OpenAI-compatible API
+    (LLM_API_KEY + LLM_BASE_URL: Groq, Gemini...)."""
+    if os.getenv("ANTHROPIC_API_KEY"):
         r = _post("https://api.anthropic.com/v1/messages",
-                  {"x-api-key": p["key"], "anthropic-version": "2023-06-01"},
+                  {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"},
                   {"model": model, "max_tokens": 7000, "temperature": temperature, "system": SYSTEM,
                    "messages": [{"role": "user", "content": prompt}]})
-        _check(r)
+        r.raise_for_status()
         text = r.json()["content"][0]["text"]
-    else:
-        url = p["base"].rstrip("/") + "/chat/completions"
-        headers = {"Authorization": "Bearer " + p["key"]}
-        body = {"model": model, "temperature": temperature, "max_tokens": 8000,
+    elif os.getenv("LLM_API_KEY") and os.getenv("LLM_BASE_URL"):
+        url = os.environ["LLM_BASE_URL"].rstrip("/") + "/chat/completions"
+        headers = {"Authorization": "Bearer " + os.environ["LLM_API_KEY"]}
+        body = {"model": model, "temperature": temperature, "max_tokens": 7000,
                 "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
         extras = {"response_format": {"type": "json_object"}}
         if "gpt-oss" in model:
             extras["reasoning_effort"] = effort
-        elif "gemini-2.5" in model:
-            extras["reasoning_effort"] = "low"          # thinking tokens would eat the answer's token budget
         r = _post(url, headers, {**body, **extras})
-        if r.status_code == 400:                        # this model/provider does not know the extras: plain request
+        if r.status_code == 400:                    # this model/provider does not know the extras: plain request
             r = _post(url, headers, body)
-        _check(r)
-        text = r.json()["choices"][0]["message"].get("content") or ""
+        r.raise_for_status()
+        text = r.json()["choices"][0]["message"]["content"] or ""
+    else:
+        raise RuntimeError("no LLM key configured")
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise ValueError("no JSON in the answer")
@@ -217,23 +183,24 @@ def _call(p, model, prompt, temperature, effort="medium"):
 
 
 def ask(prompt, validate=None, temperature=0.6, effort="medium"):
-    """Validated JSON from the first provider/model that gives a usable answer (2 tries per model, the second one with
-    the reason for the rejection). None when nothing works or no key is set."""
-    for p in _providers():
-        for model in p["models"]:
-            note = ""
-            for _ in range(2):
-                try:
-                    data = _call(p, model, prompt + note, temperature, effort)
-                except Exception as e:  # noqa: BLE001
-                    log.warning("LLM %s/%s failed: %s", p["name"], model, str(e)[:300])
-                    break                               # next model / provider
-                err = validate(data) if validate else None
-                if err is None:
-                    log.info("LLM %s/%s answered", p["name"], model)
-                    return data
-                log.warning("LLM %s/%s answer rejected: %s", p["name"], model, err)
-                note = f"\n\nYOUR PREVIOUS ANSWER WAS REJECTED: {err}\nFix exactly that and return the complete JSON again."
+    """Validated JSON from the first model that gives a usable answer (2 tries per model, the second one with the
+    reason for the rejection). None when nothing works or no key is set."""
+    if not (os.getenv("ANTHROPIC_API_KEY") or (os.getenv("LLM_API_KEY") and os.getenv("LLM_BASE_URL"))):
+        return None
+    for model in _models():
+        note = ""
+        for _ in range(2):
+            try:
+                data = _call(model, prompt + note, temperature, effort)
+            except Exception as e:  # noqa: BLE001
+                log.warning("LLM %s failed: %s", model, str(e)[:200])
+                break                               # next model
+            err = validate(data) if validate else None
+            if err is None:
+                log.info("LLM %s answered", model)
+                return data
+            log.warning("LLM %s answer rejected: %s", model, err)
+            note = f"\n\nYOUR PREVIOUS ANSWER WAS REJECTED: {err}\nFix exactly that and return the complete JSON again."
     return None
 
 
@@ -335,7 +302,7 @@ def fallback(segs, title, recent):
             log.warning("%s translator failed (%s) - trying the next one", name, str(e)[:100])
             out = None
     if out is None:
-        raise RuntimeError("free translators are rate-limited and every LLM failed - read the 'LLM ...' warnings above for the reason")
+        raise RuntimeError("free translators are rate-limited - add a free GROQ_API_KEY / LLM_API_KEY (see README)")
     lines, t = [x for x in out[:len(segs)] if x], (out[len(segs)] if title else "")
     return {"sentences": lines, "cta": pick_cta(recent), "hook": random.choice(HOOKS), "title": (t or lines[0])[:60],
             "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات", "هل_تعلم"]}
@@ -353,9 +320,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
     recent = list(recent_cta)[-6:]
     window = max(4.0, duration - 0.5)
     target = int(max(2.0, window - 1.2) * (cps or CPS))     # cps = measured speed of the chosen voice (see dub.calibrate)
-    provs = _providers()
-    keyed = bool(provs)
-    log.info("LLM providers: %s", ", ".join(f"{p['name']}({','.join(p['models'])})" for p in provs) or "none")
+    keyed = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY"))
     brief = understand(segs, title, english) if keyed else {}
     facts = brief.get("facts") or []
     faithful = sum(len(str(f)) for f in facts)               # roughly what a faithful telling needs
