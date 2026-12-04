@@ -12,6 +12,7 @@ import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+import watermark
 from utils import ASSETS, ROOT, WORK, log, probe, run
 
 W, H, FPS = 1080, 1920, 30
@@ -27,7 +28,7 @@ def _ass_color(hex_rgb, default="FFFFFF"):
 GOLD, WHITE, DARK = "&H0000C4FF", "&H00FFFFFF", "&H00221009"      # ASS colours are &HAABBGGRR
 CAP_COLOR = _ass_color(os.getenv("CAPTION_COLOR", "FFFFFF"))     # ONE caption colour (change with CAPTION_COLOR=RRGGBB)
 CAP_Y = int(os.getenv("CAPTION_Y", "1370"))     # vertical centre of the caption pill (px from the top)
-MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.30"))
+MUSIC_VOL = float(os.getenv("MUSIC_VOLUME", "0.16"))     # 0 = no music
 PRESET = os.getenv("X264_PRESET", "medium")
 CRF = os.getenv("X264_CRF", "16")               # lower = sharper / bigger file (16 is visually lossless for Shorts)
 RLM = "\u200f"                                  # right-to-left mark: keeps punctuation (! ، .) on the correct side
@@ -41,7 +42,7 @@ FALLBACK_FONTS = [      # only used when Cairo cannot be downloaded
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 66, 4, 24      # caption font size, words and letters allowed in one caption
+CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 62, 4, 24      # caption font size, words and letters allowed in one caption
 
 # end card layout (pixels on the 1080x1920 canvas)
 LOGO_D, LOGO_CY = 330, 600                      # big logo: diameter, centre y
@@ -174,19 +175,22 @@ def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTER
     return ev
 
 
-_FONTS = {}
+_RAQM = []
 
 
 def text_width(font, text, size):
-    """Width in pixels of one line of text (used to size the caption pill / thumbnail lines)."""
-    key = (str(font), size)
-    if key not in _FONTS:
+    """Width in pixels of one line of Arabic text. With libraqm Pillow measures the connected letters; without it
+    (the usual case on GitHub runners) Pillow would measure every letter in its wide isolated form, about 2x too wide,
+    so a calibrated estimate for connected Arabic text (Cairo Bold) is used instead."""
+    if not _RAQM:
+        from PIL import features
+        _RAQM.append(bool(features.check("raqm")))
+    if _RAQM[0]:
         try:
-            _FONTS[key] = ImageFont.truetype(str(font), size)
-        except OSError:
-            _FONTS[key] = None
-    f = _FONTS[key]
-    return f.getlength(text) if f else len(text) * size * 0.5
+            return ImageFont.truetype(str(font), size, layout_engine=ImageFont.Layout.RAQM).getlength(text)
+        except Exception:  # noqa: BLE001
+            pass
+    return size * (0.34 * len(text.replace(" ", "")) + 0.24 * text.count(" "))
 
 
 def rrect(w, h, rad):
@@ -198,18 +202,22 @@ def rrect(w, h, rad):
             f"l 0 {rad} b 0 {rad - k} {rad - k} 0 {rad} 0")
 
 
-def caption_events_ass(font, timeline):
-    """Dialogue lines for the captions: clean white text on a soft rounded dark pill (readable on any footage)."""
+def caption_events_ass(font, timeline, anchor=None):
+    """Dialogue lines for the captions: clean white text on a small soft rounded dark pill. `anchor` = (x, y) puts the
+    captions exactly over a watermark in the middle of the picture."""
     out = []
+    ax, ay = anchor if anchor else (540, CAP_Y)
     for s, e, text in caption_events(timeline):
         fs = CAP_FS
         tw = text_width(font, text, fs)
-        if tw > 840:                                   # keep the pill inside the screen
-            fs = int(fs * 840 / tw)
+        if tw > 860:                                   # keep the pill inside the screen
+            fs = int(fs * 860 / tw)
             tw = text_width(font, text, fs)
-        pw, ph = tw + 2 * 46, int(fs * 1.62)
-        tag = f"\\an5\\pos(540,{CAP_Y})\\fad(70,70)"
-        out.append(dlg(s, e, "Cap", f"{{{tag}\\p1\\bord0\\shad0\\1c&H120D0B&\\1a&H5E&}}{rrect(pw, ph, ph / 2)}", 0))
+        ph = int(fs * 1.42)
+        pw = max(tw + 2 * 30, int(ph * 1.8))
+        cx = min(max(ax, pw / 2 + 24), W - pw / 2 - 24)
+        tag = f"\\an5\\pos({int(cx)},{int(ay)})\\fad(70,70)"
+        out.append(dlg(s, e, "Cap", f"{{{tag}\\p1\\bord0\\shad0\\1c&H120D0B&\\1a&H66&}}{rrect(pw, ph, ph / 2)}", 0))
         out.append(dlg(s, e, "Cap", f"{{{tag}\\fs{fs}}}{rtl(text)}", 1))
     return out
 
@@ -264,9 +272,9 @@ def end_times(job):
     return t_end, t_end + 2.2, t_end + 3.0, t_end + job["end_len"]
 
 
-def make_ass(font, job, T):
+def make_ass(font, job, T, anchor=None):
     out = [ass_header(font)]
-    out += caption_events_ass(font, job["timeline"] + [job["cta"]])
+    out += caption_events_ass(font, job["timeline"], anchor) + caption_events_ass(font, [job["cta"]])
     out.append(dlg(0.2, 2.9, "Hook", f"{{\\an5\\pos(540,520)\\fad(150,300)\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)}}"
                                       f"{rtl(job['hook'])}", 2))
     out.append(badge_line(job, T))
@@ -289,7 +297,7 @@ def make_ass(font, job, T):
 # ---------------------------------------------------------------- thumbnail
 def best_frame(video, duration, work):
     """The sharpest, well-lit frame among a few candidates (a blurry or black frame makes a bad thumbnail)."""
-    best, best_score = None, -1.0
+    best, best_score, best_t = None, -1.0, 0.0
     for i, frac in enumerate((0.15, 0.30, 0.45, 0.60, 0.75)):
         f = work / f"cand_{i}.png"
         try:
@@ -301,18 +309,22 @@ def best_frame(video, duration, work):
         lap = 4 * a[1:-1, 1:-1] - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:]
         score = float(lap.var()) * (0.3 if a.mean() < 35 or a.mean() > 220 else 1.0)
         if score > best_score:
-            best, best_score = f, score
+            best, best_score, best_t = f, score, duration * frac
     if best is None:
         raise RuntimeError("could not read a frame for the thumbnail")
-    return best
+    return best, best_t
 
 
-def make_thumbnail(job, font, work, out):
+def make_thumbnail(job, font, work, out, wms=()):
     """Professional thumbnail: the best frame, a smooth dark gradient, a two-line title (white + gold) in Cairo,
     a small gold accent, and your logo (+ channel name) in the top-left corner."""
     meta = probe(job["video"])
-    frame = best_frame(job["video"], meta["duration"], work)
+    frame, t_frame = best_frame(job["video"], meta["duration"], work)
     parts, last = fit_chain(probe(frame), job.get("cover"))
+    here = [dict(b, start=0.0, end=1e9) for b in wms if b["start"] <= t_frame * float(job.get("video_stretch") or 1.0) <= b["end"]]
+    if here:                                                    # the same invisible watermark removal as in the video
+        wp, last = cover_filters(last, here, "t")
+        parts += wp
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(frame), "-filter_complex", ";".join(parts),
          "-map", f"[{last}]", "-frames:v", "1", abspath(work / "thumb_base.png")], cwd=work)
     im = Image.open(work / "thumb_base.png").convert("RGB")
@@ -340,17 +352,13 @@ def make_thumbnail(job, font, work, out):
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((540 - 70, top_y - 40, 540 + 70, top_y - 28), radius=6, fill=(255, 196, 0, 255))   # gold accent
 
-    if LOGO_FILE.exists():                                                      # logo badge, top-left
-        aw, ah = make_avatar(LOGO_FILE, work / "thumb_logo.png", 150)
-        logo = Image.open(work / "thumb_logo.png")
+    if LOGO_FILE.exists():                                                      # logo top-right, like in the video
+        d_av = int(LOGO_POS[2] * W)
+        aw, ah = make_avatar(LOGO_FILE, work / "thumb_logo.png", d_av)
+        im.alpha_composite(Image.open(work / "thumb_logo.png"), (int(LOGO_POS[0] * W - aw / 2), int(LOGO_POS[1] * H - ah / 2)))
         brand = clean(job.get("brand") or "")
         if brand:
-            bw = int(text_width(font, brand, 40)) + 56
-            pill = Image.new("RGBA", (bw, 84), (0, 0, 0, 0))
-            ImageDraw.Draw(pill).rounded_rectangle((0, 0, bw - 1, 83), radius=42, fill=(10, 12, 18, 175))
-            im.alpha_composite(pill, (40 + aw - 50, 60 + ah // 2 - 42))
-            ev.append(dlg(0, 5, "Brand", f"{{\\an5\\pos({40 + aw - 50 + bw // 2 + 22},{60 + ah // 2})\\fs40}}{brand}", 3))
-        im.alpha_composite(logo, (24, 44))
+            ev.append(dlg(0, 5, "Brand", f"{{\\an9\\pos(1032,215)}}{brand}", 3))
     im.convert("RGB").save(work / "thumb_final.png")
     (work / "thumb.ass").write_text("\n".join([ass_header(font)] + ev) + "\n", encoding="utf-8")
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", "thumb_final.png", "-vf", "ass=thumb.ass:fontsdir=fonts",
@@ -360,31 +368,34 @@ def make_thumbnail(job, font, work, out):
 
 # ---------------------------------------------------------------- audio assets (self-made = royalty free)
 def make_music(path, secs=32):
-    """Calm 100 BPM pulse + Am-F-C-G pad synthesised by FFmpeg (no licence issues)."""
-    root = "if(lt(mod(t,16),4),55,if(lt(mod(t,16),8),43.65,if(lt(mod(t,16),12),65.41,49)))"
-    env = "sin(PI*mod(t,4)/4)"
-    expr = ("0.30*sin(2*PI*(50*mod(t,0.6)+3.75*(1-exp(-40*mod(t,0.6)))))*exp(-9*mod(t,0.6))"
-            "+0.04*(random(0)*2-1)*exp(-70*mod(t+0.3,0.6))"
-            f"+0.20*sin(2*PI*{root}*t)*{env}+0.09*(sin(2*PI*{root}*2*t)+0.7*sin(2*PI*{root}*3*t))*{env}")
+    """Very soft ambient pad (Am - F - C - G, 8 s each) with a slow, gentle bell arpeggio. No drums, no bass pulse:
+    it stays in the background. Synthesised by FFmpeg, so there are no licence issues."""
+    chords = [(220.0, 261.63, 329.63), (174.61, 220.0, 261.63), (261.63, 329.63, 392.0), (196.0, 246.94, 293.66)]
+    terms = []
+    for k, notes in enumerate(chords):
+        on = f"between(mod(t,32),{8 * k},{8 * k + 8})"
+        env = "pow(sin(PI*mod(t,8)/8),1.4)"
+        pad = "+".join(f"sin(2*PI*{f}*t+0.4*sin(2*PI*0.22*t))" for f in notes)
+        arp = "+".join(f"0.9*sin(2*PI*{f * 2}*t)*exp(-3.2*mod(t+3-{j},3))" for j, f in enumerate(notes))
+        terms.append(f"{on}*(0.075*({pad})*{env}+0.05*({arp}))")
+    expr = "+".join(terms)
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=48000:d={secs}",
-         "-af", "lowpass=f=9000,pan=stereo|c0=c0|c1=c0,alimiter=limit=0.9", path])
+         "-af", "lowpass=f=5000,aecho=0.8:0.6:420:0.25,pan=stereo|c0=c0|c1=c0,alimiter=limit=0.9", path])
 
 
 def make_sfx(path):
-    """Whoosh + low boom for the hook and the end card."""
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:r=48000:a=0.8",
-         "-f", "lavfi", "-i", "aevalsrc=exprs='0.9*sin(2*PI*(40*t+8.57*(1-exp(-14*t))))*exp(-5*t)':s=48000:d=0.7",
-         "-filter_complex", "[0:a]highpass=f=250,lowpass=f=6500,afade=t=in:d=0.3,afade=t=out:st=0.3:d=0.4[n];"
-         "[1:a]adelay=delays=250:all=1[b];[n][b]amix=inputs=2:duration=longest:normalize=0,volume=0.9,"
-         "pan=stereo|c0=c0|c1=c0[a]", "-map", "[a]", "-ar", "48000", path])
+    """A short, soft two-note chime (no whoosh, no boom)."""
+    expr = ("0.30*sin(2*PI*659.25*t)*exp(-6*t)+0.22*sin(2*PI*987.77*max(t-0.12,0))*exp(-6*max(t-0.12,0))*gte(t,0.12)")
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=48000:d=1.0",
+         "-af", "lowpass=f=6000,afade=t=in:d=0.01,pan=stereo|c0=c0|c1=c0", "-ar", "48000", path])
 
 
 def ensure_assets():
     """(music, sfx). Put your own royalty-free mp3 files in assets/music/ to replace the generated music."""
     ASSETS.mkdir(exist_ok=True)
     mine = [str(p) for p in sorted((ASSETS / "music").glob("*")) if p.suffix.lower() in (".mp3", ".m4a", ".wav", ".ogg")]
-    music = random.choice(mine) if mine else str(ASSETS / "generated_music.wav")
-    sfx = str(ASSETS / "whoosh.wav")
+    music = random.choice(mine) if mine else str(ASSETS / "soft_music.wav")
+    sfx = str(ASSETS / "chime.wav")
     if not mine and not os.path.exists(music):
         make_music(music)
     if not os.path.exists(sfx):
@@ -570,6 +581,46 @@ def make_endcard_assets(video, work):
     return res
 
 
+def sample_frames(video, meta, cover, stretch, work, fps=1.5, limit=90):
+    """Frames of the FITTED 1080x1920 video (same picture the viewer sees) for the watermark search: [(time, path)]."""
+    parts, last = fit_chain(meta, cover, stretch)
+    d = work / "wm"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(video), "-filter_complex",
+         ";".join(parts + [f"[{last}]fps={fps}[s]"]), "-map", "[s]", "-frames:v", str(limit), "-q:v", "3",
+         abspath(d / "f_%03d.jpg")])
+    return [((i) / fps, p) for i, p in enumerate(sorted(d.glob("f_*.jpg")))]
+
+
+def cover_filters(cur, boxes, tag="w"):
+    """Remove each watermark box invisibly: crop a small area around it, let FFmpeg's delogo rebuild the pixels from the
+    surroundings, and paste that patch back only while the watermark is visible."""
+    parts = []
+    for k, b in enumerate(boxes):
+        x, y, w, h = b["box"]
+        m = 10
+        cx, cy = max(0, x - m), max(0, y - m)
+        cw, ch = min(W - cx, w + 2 * m), min(H - cy, h + 2 * m)
+        ix, iy = x - cx, y - cy
+        w, h = min(w, cw - ix - 1), min(h, ch - iy - 1)
+        end = min(b["end"], 1e6)
+        parts += [f"[{cur}]split=2[{tag}a{k}][{tag}b{k}]",
+                  f"[{tag}b{k}]crop={cw}:{ch}:{cx}:{cy},delogo=x={ix}:y={iy}:w={w}:h={h}[{tag}c{k}]",
+                  f"[{tag}a{k}][{tag}c{k}]overlay={cx}:{cy}:enable='between(t,{b['start']:.2f},{end:.2f})'[{tag}o{k}]"]
+        cur = f"{tag}o{k}"
+    return parts, cur
+
+
+def caption_anchor(boxes):
+    """Centre of a watermark that sits in the middle band of the picture: the captions are placed right over it."""
+    for b in boxes:
+        x, y, w, h = b["box"]
+        if 0.22 * H < y + h / 2 < 0.85 * H and b["end"] - b["start"] > 0.8:
+            return (x + w // 2, y + h // 2)
+    return None
+
+
 def build(job, out_dir):
     """job: video, voice, timeline, cta, body_end, end_len, hook, cover, brand (+ optional badge)
     -> {video, thumb, duration}."""
@@ -582,10 +633,19 @@ def build(job, out_dir):
     shutil.copy(font, work / "fonts" / font.name)
     meta = probe(job["video"])
     t_end, t_like, t_sub, T = end_times(job)
-    (work / "captions.ass").write_text(make_ass(font, job, T), encoding="utf-8")
-    music, sfx = ensure_assets()
     stretch = float(job.get("video_stretch") or 1.0)
+    try:
+        wms = watermark.find(sample_frames(job["video"], meta, job.get("cover"), stretch, work))
+    except Exception as e:  # noqa: BLE001
+        log.warning("watermark search failed (%s) - continuing without it", str(e)[:150])
+        wms = []
+    anchor = caption_anchor(wms)
+    (work / "captions.ass").write_text(make_ass(font, job, T, anchor), encoding="utf-8")
+    music, sfx = ensure_assets()
     parts, last = fit_chain(meta, job.get("cover"), stretch)
+    if wms:
+        wp, last = cover_filters(last, wms)
+        parts += wp
     b_in, b_fx, cur = branding("bar", job, work, 5)
     ec = make_endcard_assets(job["video"], work)
     # end card layers are looped pictures that start at t_end (-itsoffset) and fade / slide in
@@ -622,8 +682,8 @@ def build(job, out_dir):
         f"[{last}]tpad=stop_mode=clone:stop_duration={max(0.0, T - meta['duration'] * stretch):.3f},format=yuv420p[t]",
         f"[t][1:v]overlay=x='-W+W*t/{T:.3f}':y=0:shortest=1[bar]",
         *b_fx, *e_fx, f"[e4]ass=captions.ass:fontsdir=fonts[v]",
-        "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=70,"
-        "acompressor=threshold=0.09:ratio=3:attack=5:release=120,asplit=2[vo][vs]",
+        "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=80,"
+        "equalizer=f=3200:t=q:w=1.0:g=3,acompressor=threshold=0.09:ratio=3:attack=5:release=120,volume=1.6,asplit=2[vo][vs]",
         f"[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS,"
         f"volume={MUSIC_VOL}[m0]",
         "[m0][vs]sidechaincompress=threshold=0.015:ratio=12:attack=15:release=450[md]",
@@ -641,7 +701,7 @@ def build(job, out_dir):
          "-preset", PRESET, "-crf", CRF, "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-x264-params", "aq-mode=3:deblock=-1,-1", "-c:a", "aac",
          "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", abspath(out)], cwd=work)
-    thumb = make_thumbnail(job, font, work, out_dir / "thumbnail.jpg")
+    thumb = make_thumbnail(job, font, work, out_dir / "thumbnail.jpg", wms)
     info = probe(out)
     log.info("final video %.1f s %dx%d", info["duration"], info["width"], info["height"])
     return {"video": str(out), "thumb": str(thumb), "duration": info["duration"]}
