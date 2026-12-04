@@ -3,7 +3,7 @@ name: dub
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 */6 * * *' # يشتغل كل 6 ساعات تلقائياً (يمكنك تغييره)
+    - cron: '0 9 * * *' # مرة واحدة يومياً الساعة 09:00 UTC (غيّر الساعة كما تحب)
 
 permissions:
   contents: write
@@ -72,6 +72,9 @@ jobs:
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           BRAND: ${{ vars.BRAND }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: ${{ vars.GEMINI_TTS_VOICE }}
+          GEMINI_TTS_MODELS: ${{ vars.GEMINI_TTS_MODELS }}
           TTS_PROVIDER: ${{ vars.TTS_PROVIDER }}
           GROQ_TTS_VOICE: ${{ vars.GROQ_TTS_VOICE }}
           TTS_VOICE: ${{ vars.TTS_VOICE }}
