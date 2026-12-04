@@ -13,6 +13,7 @@ import upload
 from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
+ENERGY = float(os.getenv("VOICE_ENERGY", "1.06"))   # >1: the script is written for a slightly faster, more energetic delivery
 BADGE = os.getenv("BADGE_TEXT", "")          # optional badge, e.g. "حقيقة رقم {n}" (off by default)
 
 
@@ -48,9 +49,9 @@ def load_history():
 def process(ch, v, hist):
     """Download -> transcribe -> write script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
-    segs = transcribe.transcribe(dv["path"], WORK)
+    segs, eng = transcribe.transcribe(dv["path"], WORK, dv["title"])
     cps = dub.calibrate(hist["cps"], WORK)          # how fast the chosen voice speaks -> script of the right length
-    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), cps)
+    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), (cps * ENERGY if cps else None), eng)
     voice = dub.build_voice(tr["sentences"], tr["cta"], dv["duration"], WORK / "voice.wav", WORK)
     key = dub.voice_key(voice["provider"])
     old = hist["cps"].get(key)
