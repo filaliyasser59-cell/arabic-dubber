@@ -35,7 +35,7 @@ jobs:
           echo 'Acquire::Retries "0";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
 
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core tesseract-ocr hunspell hunspell-ar
 
       - name: Cache the Whisper model
         uses: actions/cache@v4
@@ -80,6 +80,10 @@ jobs:
           CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
           CAPTION_COLOR: ${{ vars.CAPTION_COLOR }}
           END_TEXT: ${{ vars.END_TEXT }}
+          WATERMARK_WORDS: ${{ vars.WATERMARK_WORDS }}
+          WATERMARK_BOXES: ${{ vars.WATERMARK_BOXES }}
+          VOICE_ENERGY: ${{ vars.VOICE_ENERGY }}
+          MUSIC_VOLUME: ${{ vars.MUSIC_VOLUME }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
         run: |
           # إذا أردت تجربة رفع الفيديو بدون نشره، أضف --no-upload بعد python main.py
