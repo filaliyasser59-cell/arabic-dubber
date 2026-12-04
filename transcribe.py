@@ -17,15 +17,34 @@ def extract_audio(video, out):
     return out
 
 
-def _groq(audio):
+def _groq(audio, hint=""):
+    data = {"model": "whisper-large-v3", "language": SRC_LANG, "response_format": "verbose_json", "temperature": 0}
+    if hint:
+        data["prompt"] = hint[:200]                 # the video title helps Whisper with names and technical words
     with open(audio, "rb") as f:
         r = requests.post("https://api.groq.com/openai/v1/audio/transcriptions", timeout=180,
                           headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
-                          files={"file": (Path(audio).name, f, "audio/mpeg")},
-                          data={"model": "whisper-large-v3", "language": SRC_LANG,
-                                "response_format": "verbose_json", "temperature": 0})
+                          files={"file": (Path(audio).name, f, "audio/mpeg")}, data=data)
     r.raise_for_status()
     return [{"start": s["start"], "end": s["end"], "text": s["text"].strip()} for s in r.json()["segments"]]
+
+
+def english(audio):
+    """Whisper's own English translation of the speech: a second opinion on what the speaker meant. The script writer
+    compares it with the Hindi text, which removes most mistakes of the speech recognition. '' when unavailable."""
+    if not os.getenv("GROQ_API_KEY"):
+        return ""
+    try:
+        with open(audio, "rb") as f:
+            r = requests.post("https://api.groq.com/openai/v1/audio/translations", timeout=180,
+                              headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
+                              files={"file": (Path(audio).name, f, "audio/mpeg")},
+                              data={"model": "whisper-large-v3", "response_format": "json", "temperature": 0})
+        r.raise_for_status()
+        return (r.json().get("text") or "").strip()
+    except Exception as e:  # noqa: BLE001
+        log.warning("English cross-check unavailable (%s)", str(e)[:120])
+        return ""
 
 
 def _local(audio):
@@ -82,10 +101,11 @@ def merge_beats(segs, min_len=2.6, max_len=7.0, max_gap=0.7):
     return out
 
 
-def transcribe(video, work):
+def transcribe(video, work, title=""):
+    """-> (timed beats in the original language, English translation of the whole speech or '')."""
     audio = extract_audio(video, work / "audio.mp3")
     try:
-        segs = _groq(audio) if os.getenv("GROQ_API_KEY") else _local(audio)
+        segs = _groq(audio, title) if os.getenv("GROQ_API_KEY") else _local(audio)
     except Exception as e:  # noqa: BLE001
         if not os.getenv("GROQ_API_KEY"):
             raise
@@ -95,4 +115,4 @@ def transcribe(video, work):
     if not segs or sum(s["end"] - s["start"] for s in segs) < 3:
         raise RuntimeError("no speech detected in the video")
     log.info("%d speech beats, %.0f s of speech", len(segs), sum(s["end"] - s["start"] for s in segs))
-    return segs
+    return segs, english(audio)
