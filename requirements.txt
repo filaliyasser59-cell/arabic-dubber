@@ -11,3 +11,4 @@ google-api-python-client>=2.120
 google-auth>=2.29
 google-auth-httplib2>=0.2
 pytesseract
+opencv-python-headless>=4.8
