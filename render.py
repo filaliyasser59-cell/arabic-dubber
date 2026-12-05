@@ -388,12 +388,18 @@ def make_thumbnail(job, font, work, out, wms=()):
     frame, t_frame = best_frame(job["video"], meta["duration"], work)
     parts, last = fit_chain(probe(frame), job.get("cover"))
     here = [dict(b, start=0.0, end=1e9) for b in wms if b["start"] <= t_frame * float(job.get("video_stretch") or 1.0) <= b["end"]]
-    if here:                                                    # the same invisible watermark removal as in the video
-        wp, last = cover_filters(last, here, "t")
-        parts += wp
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(frame), "-filter_complex", ";".join(parts),
          "-map", f"[{last}]", "-frames:v", "1", abspath(work / "thumb_base.png")], cwd=work)
     im = Image.open(work / "thumb_base.png").convert("RGB")
+    if here:                                                    # the same invisible watermark removal as in the video
+        try:
+            import cv2
+            bgr = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+            for b in here:
+                bgr = clean_frame(bgr, tuple(int(v) for v in b.get("tight", b["box"])))
+            im = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not clean the thumbnail watermark (%s)", str(e)[:100])
     im = ImageEnhance.Color(ImageEnhance.Contrast(im).enhance(1.10)).enhance(1.15)
     arr = np.asarray(im).astype(np.float32)
     yy = np.linspace(0, 1, H, dtype=np.float32)
@@ -659,9 +665,65 @@ def sample_frames(video, meta, cover, stretch, work, fps=1.5, limit=90):
     return [((i) / fps, p) for i, p in enumerate(sorted(d.glob("f_*.jpg")))]
 
 
+def clean_frame(frame, rect):
+    """Erase the strokes of a faint text mark inside `rect` = (x, y, w, h) of a BGR frame: only the pixels that stand out
+    from their surroundings (the letters and their soft edge) are rebuilt from the neighbouring picture (inpainting), so
+    nothing is left behind - unlike a blur or a box."""
+    import cv2
+    x, y, w, h = rect
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(frame.shape[1], x + w), min(frame.shape[0], y + h)
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return frame
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    d = gray - cv2.GaussianBlur(gray, (0, 0), 4)
+    sel = d[y0:y1, x0:x1]
+    # a light mark (the usual white / grey one) or a dark one: use ONE polarity only (the one with the stronger peaks),
+    # otherwise natural texture is rebuilt as well and smears
+    light = float(np.percentile(sel, 98)) >= -float(np.percentile(sel, 2))
+    mask = np.zeros(gray.shape, np.uint8)
+    mask[y0:y1, x0:x1] = ((sel > 8) if light else (sel < -8)).astype(np.uint8) * 255
+    mask = cv2.dilate(mask, np.ones((9, 9), np.uint8), iterations=1)
+    return cv2.inpaint(frame, mask, 3, cv2.INPAINT_TELEA)
+
+
+def inpaint_patch(video, meta, cover, stretch, wm, work, k):
+    """Small video (only the area around the mark, only while the mark is visible) with the mark erased; render.build
+    pastes it over the main video. Returns {path, x, y, start, end}."""
+    import subprocess
+    x, y, w, h = [int(v) for v in wm["box"]]
+    x, y = x - x % 2, y - y % 2
+    w, h = min(W - x, w) // 2 * 2, min(H - y, h) // 2 * 2
+    tx, ty, tw, th = [int(v) for v in wm.get("tight", wm["box"])]
+    rect = (tx - x, ty - y, tw, th)
+    s, e = wm["start"], min(wm["end"], meta["duration"] * stretch)
+    parts, last = fit_chain(meta, cover, stretch)
+    src = ["ffmpeg", "-v", "error", "-nostdin", "-i", abspath(video), "-filter_complex",
+           ";".join(parts + [f"[{last}]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS,fps={FPS},crop={w}:{h}:{x}:{y}[p]"]),
+           "-map", "[p]", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    out = work / f"wm_patch_{k}.mp4"
+    enc = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-",
+           "-c:v", "libx264", "-crf", "10", "-preset", "fast", "-pix_fmt", "yuv420p", abspath(out)]
+    pin = subprocess.Popen(src, stdout=subprocess.PIPE)
+    pout = subprocess.Popen(enc, stdin=subprocess.PIPE)
+    size, n = w * h * 3, 0
+    while True:
+        buf = pin.stdout.read(size)
+        if len(buf) < size:
+            break
+        pout.stdin.write(clean_frame(np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy(), rect).tobytes())
+        n += 1
+    pin.stdout.close()
+    pout.stdin.close()
+    pin.wait()
+    pout.wait()
+    if n == 0 or pout.returncode != 0:
+        raise RuntimeError("could not build the watermark patch")
+    return {"path": out, "x": x, "y": y, "start": s, "end": e}
+
+
 def cover_filters(cur, boxes, tag="w"):
-    """Remove each watermark box invisibly: crop a small area around it, let FFmpeg's delogo rebuild the pixels from the
-    surroundings, and paste that patch back only while the watermark is visible."""
+    """Fallback without OpenCV: FFmpeg's delogo on a small crop, pasted back only while the mark is visible."""
     parts = []
     for k, b in enumerate(boxes):
         x, y, w, h = b["box"]
@@ -709,13 +771,26 @@ def build(job, out_dir):
     (work / "captions.ass").write_text(make_ass(font, job, T, anchor), encoding="utf-8")
     music, sfx = ensure_assets()
     parts, last = fit_chain(meta, job.get("cover"), stretch)
-    if wms:
-        wp, last = cover_filters(last, wms)
+    patches, fallback = [], []
+    for j, wm in enumerate(wms):                      # erase the watermark: small patch videos pasted over the main video
+        try:
+            patches.append(inpaint_patch(job["video"], meta, job.get("cover"), stretch, wm, work, j))
+        except Exception as e:  # noqa: BLE001
+            log.warning("inpainting failed (%s) - using the simpler delogo filter", str(e)[:150])
+            fallback.append(wm)
+    if fallback:
+        wp, last = cover_filters(last, fallback)
         parts += wp
-    b_in, b_fx, cur = branding("bar", job, work, 5)
+    P = len(patches)
+    wm_in, wm_fx, prev = [], [], "bar"
+    for j, pt in enumerate(patches):
+        wm_in.append(("-itsoffset", f"{pt['start']:.3f}", "-i", abspath(pt["path"])))
+        wm_fx.append(f"[{prev}][{5 + j}:v]overlay=x={pt['x']}:y={pt['y']}:enable='between(t,{pt['start']:.3f},{pt['end']:.3f})'[wm{j}]")
+        prev = f"wm{j}"
+    b_in, b_fx, cur = branding(prev, job, work, 5 + P)
     ec = make_endcard_assets(job["video"], work)
     # end card layers are looped pictures that start at t_end (-itsoffset) and fade / slide in
-    e_files, e_fx, k = [("bg", ec["bg"])], [], 5 + len(b_in)
+    e_files, e_fx, k = [("bg", ec["bg"])], [], 5 + P + len(b_in)
     if "logo" in ec:
         e_files.append(("logo", ec["logo"]))
     e_files += [("a", ec["btn_a"]), ("b", ec["btn_b"]), ("c", ec["btn_c"])]
@@ -747,7 +822,7 @@ def build(job, out_dir):
     fc = parts + [
         f"[{last}]tpad=stop_mode=clone:stop_duration={max(0.0, T - meta['duration'] * stretch):.3f},format=yuv420p[t]",
         f"[t][1:v]overlay=x='-W+W*t/{T:.3f}':y=0:shortest=1[bar]",
-        *b_fx, *e_fx, f"[e4]ass=captions.ass:fontsdir=fonts[v]",
+        *wm_fx, *b_fx, *e_fx, f"[e4]ass=captions.ass:fontsdir=fonts[v]",
         "[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=80,"
         "equalizer=f=3200:t=q:w=1.0:g=3,acompressor=threshold=0.09:ratio=3:attack=5:release=120,volume=1.6,asplit=2[vo][vs]",
         f"[3:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS,"
@@ -761,7 +836,8 @@ def build(job, out_dir):
     out = out_dir / "dubbed.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", abspath(job["video"]),
          "-f", "lavfi", "-i", f"color=c=0xFFC400:s={W}x12:r={FPS}:d={T:.3f}", "-i", abspath(job["voice"]),
-         "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for p in b_in for x in ("-i", p)],
+         "-stream_loop", "-1", "-i", abspath(music), "-i", abspath(sfx), *[x for grp in wm_in for x in grp],
+         *[x for p in b_in for x in ("-i", p)],
          *[x for grp in e_in for x in grp],
          "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{T:.3f}", "-c:v", "libx264",
          "-preset", PRESET, "-crf", CRF, "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS),
