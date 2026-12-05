@@ -76,7 +76,13 @@ Arabic words for names / terms: {names}
 FAITHFULNESS - the most important rules
 - Every sentence must come from the items above. Never add facts, numbers, names, places, examples or claims that are
   not there. Never drop an item and never change what it means.
-- Plain words only: use the common vocabulary of an Arab news presenter. No rare, poetic, old-fashioned or invented words.
+- LANGUAGE LEVEL - very simple Modern Standard Arabic (فصحى بسيطة): the everyday words that EVERY Arab, from Morocco to Iraq,
+  understands at once, like a friendly presenter talking to a general audience. Not dialect (no عامية: never "شو، كتير، هيك،
+  ليش، دلوقتي، مرة، حيل"...) but also not literary or bookish: no rare, old, poetic or "heavy" words, no unusual verb forms
+  (for example no passive verbs such as يُجَنّ or يُعْنَى). When two words mean the same, ALWAYS take the shorter and more common
+  one: بسبب (not جراء)، لكن (not بيد أن)، يحتاج (not يستلزم)، يظهر (not يتجلى)، يبدأ (not يشرع)، مدهش (not باهر)،
+  كبير (not ضخم جدا when كبير is enough)، يقول (not يصرح)، يبحث عن (not يستقصي). Test every word: would a 12-year-old from
+  any Arab country know it without thinking? If not, replace it or explain the idea in a few simple words.
   NEVER create an Arabic word that merely sounds or looks like a {lang} or English word. When a term has no common Arabic
   equivalent, explain its meaning in a few simple words instead.
 - Write every word with correct spelling (for example الإنسان, never إنساء). Re-read each sentence before answering:
@@ -117,7 +123,9 @@ PROOF_PROMPT = """You are a meticulous Arabic copy-editor with a native ear. Bel
 English, and (2) the Arabic voice-over script written from it. Fix the script:
 1. Correct every spelling, hamza, letter and grammar mistake, and any word that does not exist or is a strange guess at a
    foreign word (for example "إنساء" must be "إنسان").
-2. Replace rare, unclear or unnatural words with common clear ones.
+2. Replace every rare, literary, heavy or unnatural word with a simple everyday one that all Arabs understand (simple Modern
+   Standard Arabic - not dialect, not bookish); no unusual verb forms (no passives like يُجَنّ). Test: would a 12-year-old
+   from any Arab country know it at once?
    Every word that can be read in two ways (أُسُود lions vs أَسْوَد black, عِلْم vs عَلَم, مَلِك vs مَلَك...) must carry the
    correct tashkeel on that word, because a voice engine reads this text aloud; do not add tashkeel anywhere else.
 3. Any sentence that says something the speaker did not say, or changes what he said, must be rewritten to match the facts;
@@ -271,7 +279,7 @@ happens in the script (the animal, the object, the action, the surprising fact).
   GOOD: ["النمر والمصاصة المجمدة", "هل يحبها حقاً؟"]   BAD: ["مصاصة النمر", "سر مجمد"]
 - "title": max 60 characters, includes the subject word, no emoji. "description": two short Arabic sentences.
 - "hashtags": 5 short words without '#', use _ instead of spaces.
-Simple common words, correct spelling, Arabic only; tashkeel only on a word that could be read in two ways.
+Very simple everyday Arabic words every Arab understands (not dialect, not bookish), correct spelling, Arabic only; tashkeel only on a word that could be read in two ways.
 Return ONLY JSON: {{"hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
 WHAT THE VIDEO SAYS (English): {facts}
 ARABIC SCRIPT: """
