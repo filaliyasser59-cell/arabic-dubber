@@ -42,7 +42,7 @@ FALLBACK_FONTS = [      # only used when Cairo cannot be downloaded
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 62, 4, 24      # caption font size, words and letters allowed in one caption
+CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 80, 4, 22      # caption font size, words and letters allowed in one caption
 
 # end card layout (pixels on the 1080x1920 canvas)
 LOGO_D, LOGO_CY = 330, 600                      # big logo: diameter, centre y
@@ -140,8 +140,9 @@ def rtl(text):
 
 def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTERS):
     """[(start, end, text)]: balanced chunks that end at punctuation, at most `max_words` words and `max_letters`
-    letters, so a caption always fits on ONE line. A chunk is shown from the moment it starts being spoken until the
-    next one starts (no flicker), its time share is proportional to its length."""
+    letters, so a caption always fits on ONE line. With real word times (Gemini voice + Whisper alignment) every chunk is
+    shown exactly while it is spoken; otherwise its time share is proportional to its length. A chunk stays on screen
+    until the next one starts (no flicker)."""
     ev = []
     for seg in timeline:
         words = clean(seg["text"]).split()
@@ -165,6 +166,15 @@ def caption_events(timeline, max_words=CAP_MAX_WORDS, max_letters=CAP_MAX_LETTER
                 n = base + (1 if p < extra else 0)
                 chunks.append(cl[i:i + n])
                 i += n
+        real = seg.get("words")
+        if real and len(real) == len(words):
+            idx = 0
+            for k, c in enumerate(chunks):
+                s = real[idx][1]
+                idx += len(c)
+                e = real[idx][1] if idx < len(real) and k < len(chunks) - 1 else real[idx - 1][2] + 0.15
+                ev.append((s, max(e, s + 0.25), " ".join(c)))
+            continue
         wts = [sum(len(w) for w in c) + len(c) + (3 if c[-1][-1] in PUNCT else 0) for c in chunks]
         t, total = seg["start"], sum(wts)
         for k, (c, wt) in enumerate(zip(chunks, wts)):
@@ -204,22 +214,20 @@ def rrect(w, h, rad):
 
 
 def caption_events_ass(font, timeline, anchor=None):
-    """Dialogue lines for the captions: clean white text on a small soft rounded dark pill. `anchor` = (x, y) puts the
-    captions exactly over a watermark in the middle of the picture."""
+    """Dialogue lines for the captions: big clean text with a soft dark outline and shadow, no box. `anchor` = (x, y)
+    puts the captions over a watermark in the middle of the picture."""
     out = []
     ax, ay = anchor if anchor else (540, CAP_Y)
     for s, e, text in caption_events(timeline):
         fs = CAP_FS
         tw = text_width(font, text, fs)
-        if tw > 860:                                   # keep the pill inside the screen
-            fs = int(fs * 860 / tw)
+        if tw > 940:                                   # keep the text inside the screen
+            fs = int(fs * 940 / tw)
             tw = text_width(font, text, fs)
-        ph = int(fs * 1.42)
-        pw = max(tw + 2 * 30, int(ph * 1.8))
-        cx = min(max(ax, pw / 2 + 24), W - pw / 2 - 24)
-        tag = f"\\an5\\pos({int(cx)},{int(ay)})\\fad(70,70)"
-        out.append(dlg(s, e, "Cap", f"{{{tag}\\p1\\bord0\\shad0\\1c&H120D0B&\\1a&H66&}}{rrect(pw, ph, ph / 2)}", 0))
-        out.append(dlg(s, e, "Cap", f"{{{tag}\\fs{fs}}}{rtl(text)}", 1))
+        cx = min(max(ax, tw / 2 + 40), W - tw / 2 - 40)
+        tag = (f"\\an5\\pos({int(cx)},{int(ay)})\\fs{fs}\\fad(60,60)\\blur0.8"
+               f"\\fscx92\\fscy92\\t(0,140,\\fscx100\\fscy100)")
+        out.append(dlg(s, e, "Cap", f"{{{tag}}}{rtl(text)}", 1))
     return out
 
 
@@ -235,7 +243,7 @@ def ass_header(font):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
-        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
+        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, "&H00241408", "&H64000000", 1, 6, 3, 5, 0, 0),
         st("Hook", 76, WHITE, WHITE, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
         st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
         st("ThumbA", 140, WHITE, WHITE, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
@@ -311,18 +319,22 @@ def make_ass(font, job, T, anchor=None):
 
 # ---------------------------------------------------------------- thumbnail
 def best_frame(video, duration, work):
-    """The sharpest, well-lit frame among a few candidates (a blurry or black frame makes a bad thumbnail)."""
+    """The best frame among ten candidates: sharp, well lit (not a dark corner) and colourful."""
     best, best_score, best_t = None, -1.0, 0.0
-    for i, frac in enumerate((0.15, 0.30, 0.45, 0.60, 0.75)):
+    for i, frac in enumerate((0.08, 0.17, 0.26, 0.35, 0.44, 0.53, 0.62, 0.71, 0.80, 0.90)):
         f = work / f"cand_{i}.png"
         try:
             run(["ffmpeg", "-y", "-v", "error", "-nostdin", "-ss", f"{max(0.0, duration * frac):.2f}", "-i", abspath(video),
                  "-frames:v", "1", abspath(f)])
-            a = np.asarray(Image.open(f).convert("L").resize((270, 480))).astype(np.float32)
+            rgb = np.asarray(Image.open(f).convert("RGB").resize((270, 480))).astype(np.float32)
         except Exception:  # noqa: BLE001
             continue
+        a = rgb.mean(axis=2)
         lap = 4 * a[1:-1, 1:-1] - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:]
-        score = float(lap.var()) * (0.3 if a.mean() < 35 or a.mean() > 220 else 1.0)
+        light = 1.0 - min(1.0, abs(float(a.mean()) - 125) / 110)          # best around mid brightness
+        dark = float((a < 40).mean())                                    # share of black pixels
+        color = float((rgb.max(axis=2) - rgb.min(axis=2)).mean()) / 255
+        score = (float(lap.var()) ** 0.5) * (0.2 + light) * (1 - 0.8 * dark) * (0.6 + color)
         if score > best_score:
             best, best_score, best_t = f, score, duration * frac
     if best is None:
@@ -399,10 +411,10 @@ def make_music(path, secs=32):
 
 
 def make_sfx(path):
-    """A short, soft two-note chime (no whoosh, no boom)."""
-    expr = ("0.30*sin(2*PI*659.25*t)*exp(-6*t)+0.22*sin(2*PI*987.77*max(t-0.12,0))*exp(-6*max(t-0.12,0))*gte(t,0.12)")
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=48000:d=1.0",
-         "-af", "lowpass=f=6000,afade=t=in:d=0.01,pan=stereo|c0=c0|c1=c0", "-ar", "48000", path])
+    """A very light, short 'bubble pop' (a quick rising blip): modern and quiet, nothing like a bell or a ring."""
+    expr = ("0.30*sin(2*PI*(480*t+2600*t*t))*exp(-30*t)*min(1,t/0.004)+0.08*sin(2*PI*(960*t+5200*t*t))*exp(-45*t)")
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=48000:d=0.3",
+         "-af", "lowpass=f=4500,pan=stereo|c0=c0|c1=c0", "-ar", "48000", path])
 
 
 def ensure_assets():
@@ -410,7 +422,7 @@ def ensure_assets():
     ASSETS.mkdir(exist_ok=True)
     mine = [str(p) for p in sorted((ASSETS / "music").glob("*")) if p.suffix.lower() in (".mp3", ".m4a", ".wav", ".ogg")]
     music = random.choice(mine) if mine else str(ASSETS / "soft_music.wav")
-    sfx = str(ASSETS / "chime.wav")
+    sfx = str(ASSETS / "pop.wav")
     if not mine and not os.path.exists(music):
         make_music(music)
     if not os.path.exists(sfx):
@@ -703,8 +715,8 @@ def build(job, out_dir):
         f"volume={MUSIC_VOL}[m0]",
         "[m0][vs]sidechaincompress=threshold=0.015:ratio=12:attack=15:release=450[md]",
         "[4:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[s1][s2]",
-        "[s1]adelay=delays=150:all=1[d1]",
-        f"[s2]adelay=delays={int((t_end + 0.15) * 1000)}:all=1[d2]",
+        "[s1]adelay=delays=330:all=1[d1]",
+        f"[s2]adelay=delays={int((t_end + 0.62) * 1000)}:all=1[d2]",
         f"[vo][md][d1][d2]amix=inputs=4:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
         f"atrim=0:{T:.3f},afade=t=in:d=0.1,afade=t=out:st={T - 0.5:.3f}:d=0.5[a]"]
     out = out_dir / "dubbed.mp4"
