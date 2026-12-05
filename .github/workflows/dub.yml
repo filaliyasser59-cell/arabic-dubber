@@ -2,6 +2,15 @@ name: dub
 
 on:
   workflow_dispatch:
+    inputs:
+      video_url:
+        description: 'رابط فيديو يوتيوب محدد لدبلجته الآن (اتركه فارغاً لاختيار فيديو جديد تلقائياً)'
+        required: false
+        default: ''
+      no_upload:
+        description: 'تجربة فقط: لا ترفع الفيديو إلى يوتيوب'
+        type: boolean
+        default: false
   schedule:
     - cron: '0 9 * * *' # مرة واحدة يومياً الساعة 09:00 UTC (غيّر الساعة كما تحب)
 
@@ -88,10 +97,14 @@ jobs:
           WATERMARK_BOXES: ${{ vars.WATERMARK_BOXES }}
           VOICE_ENERGY: ${{ vars.VOICE_ENERGY }}
           MUSIC_VOLUME: ${{ vars.MUSIC_VOLUME }}
+          VIDEO_URL: ${{ inputs.video_url }}
+          NO_UPLOAD: ${{ inputs.no_upload }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
         run: |
-          # إذا أردت تجربة رفع الفيديو بدون نشره، أضف --no-upload بعد python main.py
-          python main.py
+          args=()
+          if [ -n "$VIDEO_URL" ]; then args+=(--video "$VIDEO_URL"); fi
+          if [ "$NO_UPLOAD" = "true" ]; then args+=(--no-upload); fi
+          python main.py "${args[@]}"
 
       - name: Commit history.json
         continue-on-error: true
