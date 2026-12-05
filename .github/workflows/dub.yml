@@ -80,6 +80,7 @@ jobs:
           TTS_VOICE: ${{ vars.TTS_VOICE }}
           WHISPER_MODEL: ${{ vars.WHISPER_MODEL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
+          CAPTION_FONT: ${{ vars.CAPTION_FONT }}
           CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
           CAPTION_COLOR: ${{ vars.CAPTION_COLOR }}
           END_TEXT: ${{ vars.END_TEXT }}
