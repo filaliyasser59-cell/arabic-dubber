@@ -103,8 +103,11 @@ FIELDS
   Style for THIS video: {cta_style}. It must NOT repeat or closely copy any of these recent lines: {recent}
 - "hook": a curiosity-sparking Arabic opening line, max 6 words, that names the REAL subject of this video (for example
   "الأسود تفعل هذا لسبب غريب!"). Never a generic phrase such as "معلومة لن تصدقها". Not a copy of sentence 1.
-- "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (1-3 words each, 5 words max in total):
-  line 1 names the subject, line 2 is the curious twist (e.g. ["قواقع الحوت", "سر لا يُفهم"]). True to the video.
+- "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (1-3 words each, 5 words max in total).
+  It must be understood in ONE second by someone who has not seen the video: line 1 names the subject, line 2 says the
+  surprising thing or asks the question about it, in plain everyday words. Never vague or poetic words (سر، لغز، غامض،
+  مجمد...) unless the video is literally about that. Good: ["النمر يأكل مثلجات؟", "لكن ما الغريب؟"], ["الأسود تزأر", "لهذا السبب!"].
+  Bad: ["مصاصة النمر", "سر مجمد"] (nobody understands it). Specific to THIS video, true to it.
 - "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
 - "hashtags": 5 short words (Arabic or English) without '#', use _ instead of spaces.
 Return ONLY JSON: {{"sentences": ["..."], "cta": "...", "hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
@@ -257,6 +260,38 @@ def proofread(sentences, facts, total):
     return [str(x).strip() for x in data["sentences"] if str(x).strip()]
 
 
+TITLES_PROMPT = """You write the on-screen titles of a short video from its FINISHED Arabic script.
+A viewer who sees only these texts must understand what the video shows. Use the concrete subject and the real thing that
+happens in the script (the animal, the object, the action, the surprising fact). No vague, poetic or punning words such as
+سر، لغز، غامض، مجمد as a joke - unless the video is really about a mystery.
+- "hook": max 6 words, one clear sentence or question with the real subject, curious but truthful
+  (good: "لماذا يخاف الأسد من هذا؟").
+- "thumb": exactly 2 lines, each 1-3 words (max 6 in total). Line 1 = the concrete subject, line 2 = what happens or the
+  surprise; read together they must form ONE understandable title.
+  GOOD: ["النمر والمصاصة المجمدة", "هل يحبها حقاً؟"]   BAD: ["مصاصة النمر", "سر مجمد"]
+- "title": max 60 characters, includes the subject word, no emoji. "description": two short Arabic sentences.
+- "hashtags": 5 short words without '#', use _ instead of spaces.
+Simple common words, correct spelling, Arabic only; tashkeel only on a word that could be read in two ways.
+Return ONLY JSON: {{"hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
+WHAT THE VIDEO SAYS (English): {facts}
+ARABIC SCRIPT: """
+
+
+def _titles_ok(d):
+    if not isinstance(d, dict):
+        return "answer must be a JSON object"
+    hook, th = str(d.get("hook") or "").strip(), d.get("thumb")
+    if not AR.search(hook) or FOREIGN.search(hook) or len(hook.split()) > 8:
+        return "\"hook\" must be Arabic, at most 6 words"
+    if not isinstance(th, list) or len(th) != 2 or any(not AR.search(str(x)) or FOREIGN.search(str(x)) for x in th):
+        return "\"thumb\" must be exactly 2 Arabic lines"
+    if any(len(str(x).split()) > 4 for x in th) or sum(len(str(x).split()) for x in th) > 7:
+        return "\"thumb\" lines are too long (1-3 words each)"
+    if not AR.search(str(d.get("title") or "")):
+        return "\"title\" must be Arabic"
+    return None
+
+
 def check(data, lo, hi, recent, soft):
     """Reason to reject the written script, or None when it is good. The length window is strict on the first try and
     a bit wider afterwards (the dubber can still stretch the voice by a few percent)."""
@@ -351,6 +386,13 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
         sents = [str(x).strip() for x in data["sentences"] if str(x).strip()]
         data["sentences"] = proofread(sents, facts or [english or title], sum(len(x) for x in sents))
     data["sentences"] = [str(x).strip() for x in data["sentences"] if str(x).strip()]
+    if keyed and facts:                                  # dedicated pass: clear hook / thumbnail title / title from the FINAL script
+        tt = ask(TITLES_PROMPT.format(facts=json.dumps(facts, ensure_ascii=False)) + json.dumps(data["sentences"], ensure_ascii=False),
+                 validate=_titles_ok, temperature=0.4, effort="medium")
+        if tt:
+            for k in ("hook", "thumb", "title", "description", "hashtags"):
+                if tt.get(k):
+                    data[k] = tt[k]
     data["cta"] = str(data.get("cta") or "").strip() or pick_cta(recent)
     hook = str(data.get("hook") or "").strip().strip("\"'«»")
     data["hook"] = (hook if AR.search(hook) and not FOREIGN.search(hook) else random.choice(HOOKS))[:70]
