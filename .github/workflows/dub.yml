@@ -97,6 +97,9 @@ jobs:
           WATERMARK_BOXES: ${{ vars.WATERMARK_BOXES }}
           VOICE_ENERGY: ${{ vars.VOICE_ENERGY }}
           MUSIC_VOLUME: ${{ vars.MUSIC_VOLUME }}
+          MODESTY_FILTER: ${{ vars.MODESTY_FILTER }}
+          MODESTY_STRICT: ${{ vars.MODESTY_STRICT }}
+          WATERMARK_ZONE: ${{ vars.WATERMARK_ZONE }}
           VIDEO_URL: ${{ inputs.video_url }}
           NO_UPLOAD: ${{ inputs.no_upload }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
