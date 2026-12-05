@@ -35,9 +35,20 @@ RLM = "\u200f"                                  # right-to-left mark: keeps punc
 LOGO_FILE = ROOT / "logo.png"                   # your channel logo (put it in the repo root)
 LOGO_POS = (0.917, 0.057, 0.13)                 # avatar centre x, centre y (fractions) and diameter (fraction of width)
 PUNCT = "\u060c,.\u061f?!:\u061b"
-GFONTS_LIST = "https://fonts.google.com/download/list?family=Cairo"          # lists the direct links of every Cairo file
-GSTATIC_BOLD = "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hAc5W1ToLQ-HmkA.ttf"
-FALLBACK_FONTS = [      # only used when Cairo cannot be downloaded
+GFONTS_LIST = "https://fonts.google.com/download/list?family="          # + family name: lists the direct links of its files
+FONT_PRESETS = {      # CAPTION_FONT=<name>: (Google Fonts family, file names by preference, width of one letter in em)
+    "tajawal": ("Tajawal", ["Tajawal-ExtraBold.ttf", "Tajawal-Bold.ttf"], 0.33),
+    "almarai": ("Almarai", ["Almarai-ExtraBold.ttf", "Almarai-Bold.ttf"], 0.34),
+    "cairo": ("Cairo", ["Cairo-Bold.ttf"], 0.34),
+    "kufi": ("Noto Kufi Arabic", ["NotoKufiArabic-Bold.ttf", "NotoKufiArabic-SemiBold.ttf"], 0.40),
+    "readex": ("Readex Pro", ["ReadexPro-Bold.ttf", "ReadexPro-SemiBold.ttf"], 0.36),
+    "plex": ("IBM Plex Sans Arabic", ["IBMPlexSansArabic-Bold.ttf"], 0.35),
+    "changa": ("Changa", ["Changa-ExtraBold.ttf", "Changa-Bold.ttf"], 0.34),
+    "lalezar": ("Lalezar", ["Lalezar-Regular.ttf"], 0.30),
+}
+DEFAULT_FONT = "tajawal"
+_WIDTH_K = [0.34]                               # letter width of the chosen font (used to size banners without libraqm)
+FALLBACK_FONTS = [      # only used when the chosen font cannot be downloaded
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
@@ -70,36 +81,47 @@ def _fetch(url, dest):
     return dest
 
 
-def _cairo_links():
-    """Direct links of the STATIC Cairo-Bold.ttf (the old .../ofl/cairo/Cairo-Bold.ttf link does not exist: in the
-    GitHub repository Cairo is only stored as one variable file)."""
-    links = []
+def _family_links(family, names):
+    """Direct download links of the static files `names` of a Google Fonts family (from Google's own file list)."""
+    from urllib.parse import quote
     try:
-        txt = requests.get(GFONTS_LIST, timeout=30).text
+        txt = requests.get(GFONTS_LIST + quote(family), timeout=30).text
         data = json.loads(txt[txt.index("{"):])
-        links += [f["url"] for f in data["manifest"]["fileRefs"] if f["filename"] == "static/Cairo-Bold.ttf"]
+        by_name = {f["filename"].rsplit("/", 1)[-1]: f["url"] for f in data["manifest"]["fileRefs"]}
+        return [(n, by_name[n]) for n in names if n in by_name]
     except Exception as e:  # noqa: BLE001
-        log.warning("Google Fonts file list unavailable (%s)", str(e)[:100])
-    return links + [GSTATIC_BOLD]
+        log.warning("Google Fonts file list for %s unavailable (%s)", family, str(e)[:100])
+        return []
 
 
 def pick_font():
-    """Cairo Bold: a file you put in assets/fonts/ first, then your CAPTION_FONT_URL, then Google Fonts (static file).
-    Almarai / Tajawal / a system Arabic font only when Cairo is impossible."""
+    """The caption / hook / thumbnail font. Choose it with the variable CAPTION_FONT (tajawal, almarai, cairo, kufi,
+    readex, plex, changa, lalezar; default tajawal). Order: a file you put in assets/fonts/, your CAPTION_FONT_URL,
+    Google Fonts (static file of the chosen family), then the other families as a fallback."""
     fd = ASSETS / "fonts"
     fd.mkdir(parents=True, exist_ok=True)
-    for p in sorted(fd.glob("Cairo*Bold*.ttf")) + sorted(fd.glob("Cairo*.ttf")):
-        if _loadable(p):
-            log.info("caption font: %s", p.name)
-            return p
+    want = os.getenv("CAPTION_FONT", DEFAULT_FONT).strip().lower()
+    order = [want if want in FONT_PRESETS else DEFAULT_FONT] + [k for k in FONT_PRESETS if k != want][:3]
+    for name in order[:1]:
+        fam, files, k = FONT_PRESETS[name]
+        stem = fam.replace(" ", "")
+        for p in sorted(fd.glob(f"{stem}*.ttf")):
+            if _loadable(p):
+                _WIDTH_K[0] = k
+                log.info("caption font: %s (your file)", p.name)
+                return p
     user = os.getenv("CAPTION_FONT_URL", "").strip()
-    tries = ([(user, fd / user.rsplit("/", 1)[1].split("?")[0])] if user else []) + \
-            [(u, fd / "Cairo-Bold.ttf") for u in _cairo_links()] + [(u, fd / u.rsplit("/", 1)[1]) for u in FALLBACK_FONTS]
-    for url, dest in tries:
+    tries = [(user, fd / user.rsplit("/", 1)[1].split("?")[0], 0.34)] if user else []
+    for name in order:
+        fam, files, k = FONT_PRESETS[name]
+        tries += [(url, fd / fn, k) for fn, url in _family_links(fam, files)]
+    tries += [(u, fd / u.rsplit("/", 1)[1], 0.34) for u in FALLBACK_FONTS]
+    for url, dest, k in tries:
         try:
             if not dest.exists():
                 _fetch(url, dest)
             if _loadable(dest):
+                _WIDTH_K[0] = k
                 log.info("caption font: %s (from %s)", dest.name, url[:70])
                 return dest
             dest.unlink(missing_ok=True)
@@ -201,7 +223,7 @@ def text_width(font, text, size):
             return ImageFont.truetype(str(font), size, layout_engine=ImageFont.Layout.RAQM).getlength(text)
         except Exception:  # noqa: BLE001
             pass
-    return size * (0.34 * len(text.replace(" ", "")) + 0.24 * text.count(" "))
+    return size * (_WIDTH_K[0] * len(text.replace(" ", "")) + 0.24 * text.count(" "))
 
 
 def rrect(w, h, rad):
@@ -281,19 +303,36 @@ def end_times(job):
     return t_end, t_end + 2.2, t_end + 3.0, t_end + job["end_len"]
 
 
-def hook_events(font, text, t0=0.3, t1=3.3, fs=76, y=330):
-    """Opening hook: a dark rounded banner with a thin gold frame and white text, sitting in the upper third (not over the
-    middle of the picture). It slides down with a small pop, stays ~3 s and fades out."""
-    tw = text_width(font, text, fs)
+def wrap_two(font, text, fs, max_w=640):
+    """Split a long line into two balanced lines (reading order kept), so the banner stays short instead of very long."""
+    words = text.split()
+    if text_width(font, text, fs) <= max_w or len(words) < 3:
+        return [text]
+    best = None
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        m = max(text_width(font, a, fs), text_width(font, b, fs))
+        if best is None or m < best[0]:
+            best = (m, a, b)
+    return [best[1], best[2]]
+
+
+def hook_events(font, text, t0=0.3, t1=3.3, fs=74, y=370):
+    """Opening hook: a dark rounded banner with a thin gold frame and white text in the upper third. Long hooks use two
+    short lines (a compact banner, not a long strip). Slides down with a small pop, stays ~3 s, fades out."""
+    lines = wrap_two(font, text, fs)
+    tw = max(text_width(font, ln, fs) for ln in lines)
     if tw > 860:
         fs = int(fs * 860 / tw)
-        tw = text_width(font, text, fs)
-    ph, pw = int(fs * 1.5), tw + 2 * 48
+        tw = max(text_width(font, ln, fs) for ln in lines)
+    ph, pw = int(fs * (1.5 + 1.15 * (len(lines) - 1))), tw + 2 * 48
+    rad = min(ph / 2, 58)
+    body = "\\N".join(rtl(ln) for ln in lines)
     anim = (f"\\an5\\move(540,{y - 40},540,{y},0,420)\\fad(220,300)\\fscx86\\fscy86"
             f"\\t(0,300,\\fscx104\\fscy104)\\t(300,460,\\fscx100\\fscy100)")
-    return [dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H00C4FF&\\1a&H00&}}{rrect(pw + 12, ph + 12, (ph + 12) / 2)}", 3),
-            dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H1F120C&\\1a&H1A&}}{rrect(pw, ph, ph / 2)}", 4),
-            dlg(t0, t1, "Hook", f"{{{anim}\\fs{fs}}}{rtl(text)}", 5)]
+    return [dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H00C4FF&\\1a&H00&}}{rrect(pw + 12, ph + 12, rad + 6)}", 3),
+            dlg(t0, t1, "Hook", f"{{{anim}\\p1\\bord0\\shad0\\1c&H1F120C&\\1a&H1A&}}{rrect(pw, ph, rad)}", 4),
+            dlg(t0, t1, "Hook", f"{{{anim}\\fs{fs}}}{body}", 5)]
 
 
 def make_ass(font, job, T, anchor=None):
