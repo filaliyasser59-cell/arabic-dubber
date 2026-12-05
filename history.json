@@ -1,8 +1,21 @@
 {
-  "processed": {},
-  "channel_last_used": {},
+  "processed": {
+    "eAHxurpY6Hs": {
+      "channel": "Dastan",
+      "date": "2026-12-05T22:10:59+00:00",
+      "title": "Releasing These Lobsters Into The Ocean Changed Everything 😨",
+      "youtube": null
+    }
+  },
+  "channel_last_used": {
+    "Dastan": "2026-12-05T22:10:59+00:00"
+  },
   "failed": {},
-  "counter": 0,
-  "recent_cta": [],
-  "cps": {}
+  "counter": 1,
+  "recent_cta": [
+    "الفيديو القادم سيصدمك بأمور أكثر غرابة، اشترك في القناة وشاهد ما سيحدث!"
+  ],
+  "cps": {
+    "gemini:Orus": 13.1
+  }
 }
