@@ -86,7 +86,16 @@ def main(argv=None):
             ch = next((c for c in fetch.load_channels() if c["name"].lower() == a.channel.lower()),
                       {"name": a.channel or "Original channel"})
         else:
-            ch, v = fetch.pick_video(hist, a.channel)
+            try:
+                ch, v = fetch.pick_video(hist, a.channel)
+            except fetch.NoNewVideo:
+                msg = ("Nothing to do: every recent video of the channel was already processed (or failed twice). "
+                       "Wait for a new video, run with a video link, or clean history.json (see README).")
+                log.info(msg)
+                if os.getenv("GITHUB_STEP_SUMMARY"):
+                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                        fh.write("### " + msg + "\n")
+                return
         try:
             res, meta = process(ch, v, hist)
         except Exception:
