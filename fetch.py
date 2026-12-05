@@ -8,6 +8,10 @@ from utils import ROOT, WORK, log, probe, read_json, retry, ytdlp_opts
 
 MAX_SECONDS = float(os.getenv("MAX_SECONDS", "175"))   # keeps the result inside the 3-minute Shorts limit
 MIN_SECONDS = 8
+
+
+class NoNewVideo(RuntimeError):
+    """Every recent video of the channels was already processed (or failed twice): nothing to do today."""
 # Download attempts: 1) cookies + clients with PO tokens  2) no cookies  3) cookies + TV / Safari-HLS clients
 STRATEGIES = [dict(), dict(use_cookies=False), dict(clients=("tv", "web_safari"))]
 DOWNLOADS = WORK / "downloads"
@@ -30,35 +34,68 @@ def video_info(url):
             "url": f"https://www.youtube.com/watch?v={i['id']}"}
 
 
-def newest_unprocessed(ch, processed, limit=30, checks=12):
-    """Newest video of the channel that was not processed yet and fits the length window."""
-    tab = ch.get("tab", "shorts")
-    url = ch["url"].rstrip("/") + (f"/{tab}" if tab else "")
-
-    def _list(_attempt):
-        with yt_dlp.YoutubeDL(ytdlp_opts(extract_flat=True, skip_download=True, playlistend=limit)) as ydl:
-            return ydl.extract_info(url, download=False)
-
-    res = retry(_list, attempts=3, delays=(5, 15, 30), what=f"list {ch['name']}")
-    max_s, checked = float(ch.get("max_seconds", MAX_SECONDS)), 0
+def _list_entries(url, limit, use_cookies=True):
+    """Flat list of the videos of a channel tab (a channel page without a tab lists tabs - they are flattened)."""
+    with yt_dlp.YoutubeDL(ytdlp_opts(use_cookies=use_cookies, extract_flat=True, skip_download=True, playlistend=limit)) as ydl:
+        res = ydl.extract_info(url, download=False)
+    out = []
     for e in (res or {}).get("entries") or []:
-        if not e or not e.get("id") or e["id"] in processed:
-            continue
-        dur = e.get("duration")
-        if dur is None and tab == "shorts":  # Shorts are short by definition; the real length is checked after download
-            dur = MIN_SECONDS
-        if dur is None:  # flat listings of some tabs have no duration
-            if checked >= checks:
-                break
-            checked += 1
-            try:
-                dur = video_info(f"https://www.youtube.com/watch?v={e['id']}")["duration"]
-            except Exception as err:  # noqa: BLE001
-                log.warning("cannot read %s: %s", e["id"], str(err)[:150])
+        if e and e.get("entries"):
+            out += [x for x in e["entries"] if x]
+        elif e:
+            out.append(e)
+    return out
+
+
+def newest_unprocessed(ch, processed, limit=60, checks=12, deep=400):
+    """Newest video of the channel that was not processed yet and fits the length window. Looks at the newest `limit`
+    videos first and, when all of them were used already, digs deeper (up to `deep`) - a channel with hundreds of videos
+    is never 'finished' just because its newest ones were done."""
+    tab = ch.get("tab", "shorts")
+    base = ch["url"].rstrip("/")
+    urls = [base + (f"/{tab}" if tab else "")] + [f"{base}/{t}" for t in ("shorts", "videos") if f"{base}/{t}" != base + f"/{tab}"]
+    max_s = float(ch.get("max_seconds", MAX_SECONDS))
+    for url in urls:                                       # the configured tab first, other tabs only as a fallback
+        for lim in (limit, deep):
+            entries = []
+            for use_cookies in (True, False):                      # expired cookies can break even a plain listing
+                try:
+                    entries = retry(lambda _a, u=url, c=use_cookies: _list_entries(u, lim, c), attempts=2, delays=(5, 15),
+                                    what=f"list {ch['name']}")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("listing %s failed (cookies=%s): %s", url, use_cookies, str(e)[:150])
+                    continue
+                if entries:
+                    break
+                log.warning("YouTube returned an EMPTY list for %s (cookies=%s)", url, use_cookies)
+            if not entries:
                 continue
-        if MIN_SECONDS <= dur <= max_s:
-            return {"id": e["id"], "title": e.get("title") or "", "duration": dur,
-                    "url": f"https://www.youtube.com/watch?v={e['id']}"}
+            done = bad_len = checked = 0
+            for e in entries:
+                if not e.get("id"):
+                    continue
+                if e["id"] in processed:
+                    done += 1
+                    continue
+                dur = e.get("duration")
+                if dur is None and "/shorts" in url:    # Shorts are short by definition; the real length is checked after download
+                    dur = MIN_SECONDS
+                if dur is None:                          # flat listings of some tabs have no duration
+                    if checked >= checks:
+                        continue
+                    checked += 1
+                    try:
+                        dur = video_info(f"https://www.youtube.com/watch?v={e['id']}")["duration"]
+                    except Exception as err:  # noqa: BLE001
+                        log.warning("cannot read %s: %s", e["id"], str(err)[:150])
+                        continue
+                if MIN_SECONDS <= dur <= max_s:
+                    log.info("%s: %d listed, %d already used -> new video found", url, len(entries), done)
+                    return {"id": e["id"], "title": e.get("title") or "", "duration": dur,
+                            "url": f"https://www.youtube.com/watch?v={e['id']}"}
+                bad_len += 1
+            log.info("%s (newest %d): %d listed, %d already processed/failed, %d outside %d-%d s - nothing usable",
+                     url, lim, len(entries), done, bad_len, MIN_SECONDS, max_s)
     return None
 
 
@@ -92,7 +129,7 @@ def pick_video(hist, only=""):
             log.info("picked '%s' from %s", v["title"][:60], ch["name"])
             return ch, v
         log.info("no new video in %s", ch["name"])
-    raise RuntimeError("no new video found in any channel")
+    raise NoNewVideo("no new video found in any channel")
 
 
 def download(video):
