@@ -6,6 +6,7 @@ import shutil
 
 import dub
 import fetch
+import safety
 import render
 import transcribe
 import translate
@@ -46,9 +47,16 @@ def load_history():
     return h
 
 
-def process(ch, v, hist):
+def process(ch, v, hist, filter_content=False):
     """Download -> transcribe -> write script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
+    verdict, why = safety.check(dv["path"], WORK)
+    if verdict is False and filter_content:
+        raise safety.Rejected(why)
+    if verdict is None and filter_content and os.getenv("MODESTY_STRICT") == "1":
+        raise safety.Rejected("could not be checked (strict mode): " + why)
+    if verdict is False:
+        log.warning("modesty filter would reject this video (%s) - kept because it was chosen by hand", why)
     segs, eng = transcribe.transcribe(dv["path"], WORK, dv["title"])
     cps = dub.calibrate(hist["cps"], WORK)          # how fast the chosen voice speaks -> script of the right length
     tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), (cps * ENERGY if cps else None), eng)
@@ -81,27 +89,39 @@ def main(argv=None):
     try:
         prepare_cookies()
         hist = load_history()
-        if a.video:
-            v = fetch.video_info(a.video)
-            ch = next((c for c in fetch.load_channels() if c["name"].lower() == a.channel.lower()),
-                      {"name": a.channel or "Original channel"})
-        else:
+        res = meta = v = ch = None
+        picks = 1 if a.video else int(os.getenv("MAX_PICKS", "8"))        # a rejected video is skipped, the next one is tried
+        for attempt in range(picks):
+            if a.video:
+                v = fetch.video_info(a.video)
+                ch = next((c for c in fetch.load_channels() if c["name"].lower() == a.channel.lower()),
+                          {"name": a.channel or "Original channel"})
+            else:
+                try:
+                    ch, v = fetch.pick_video(hist, a.channel)
+                except fetch.NoNewVideo:
+                    msg = ("Nothing to do: every recent video of the channel was already processed (or failed twice). "
+                           "Wait for a new video, run with a video link, or clean history.json (see README).")
+                    log.info(msg)
+                    if os.getenv("GITHUB_STEP_SUMMARY"):
+                        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                            fh.write("### " + msg + "\n")
+                    return
             try:
-                ch, v = fetch.pick_video(hist, a.channel)
-            except fetch.NoNewVideo:
-                msg = ("Nothing to do: every recent video of the channel was already processed (or failed twice). "
-                       "Wait for a new video, run with a video link, or clean history.json (see README).")
-                log.info(msg)
-                if os.getenv("GITHUB_STEP_SUMMARY"):
-                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-                        fh.write("### " + msg + "\n")
-                return
-        try:
-            res, meta = process(ch, v, hist)
-        except Exception:
-            hist["failed"][v["id"]] = hist["failed"].get(v["id"], 0) + 1
-            write_json(HISTORY, hist)
-            raise
+                res, meta = process(ch, v, hist, filter_content=not a.video)
+                break
+            except safety.Rejected as e:
+                log.warning("skipping %s (%s): %s", v["id"], v["title"][:60], e)
+                hist["processed"][v["id"]] = {"channel": ch["name"], "date": now_iso(), "title": v["title"],
+                                              "youtube": None, "skipped": str(e)[:200]}
+                write_json(HISTORY, hist)
+            except Exception:
+                hist["failed"][v["id"]] = hist["failed"].get(v["id"], 0) + 1
+                write_json(HISTORY, hist)
+                raise
+        if res is None:
+            log.info("no suitable video found after %d tries", picks)
+            return
         if not a.no_upload:
             try:
                 uploaded = upload.upload_video(res["video"], meta, res["thumb"])
