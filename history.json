@@ -5,17 +5,31 @@
       "date": "2026-12-06T08:50:48+00:00",
       "title": "Releasing These Lobsters Into The Ocean Changed Everything 😨",
       "youtube": null
+    },
+    "G2cAcwkWsqo": {
+      "channel": "Dastan",
+      "date": "2026-12-06T09:04:17+00:00",
+      "title": "Travel Places On Earth That Fooled Everyone✈️",
+      "youtube": null,
+      "skipped": "Frame shows a woman wearing revealing swimwear exposing her lower body and midriff."
+    },
+    "Y5BBbJhDQJk": {
+      "channel": "Dastan",
+      "date": "2026-12-06T09:06:58+00:00",
+      "title": "The Craziest Egyptian Tradition 😨",
+      "youtube": null
     }
   },
   "channel_last_used": {
-    "Dastan": "2026-12-06T08:50:48+00:00"
+    "Dastan": "2026-12-06T09:06:58+00:00"
   },
   "failed": {},
-  "counter": 1,
+  "counter": 2,
   "recent_cta": [
-    "هل أعجبك الفيديو؟ اشترك في القناة لتعرف المزيد."
+    "هل أعجبك الفيديو؟ اشترك في القناة لتعرف المزيد.",
+    "إن أردت اكتشاف المزيد من تقاليد العالم الجميلة، اشترك معنا في القناة الآن!"
   ],
   "cps": {
-    "gemini:Orus": 12.6
+    "gemini:Orus": 12.23
   }
 }
