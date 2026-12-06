@@ -501,7 +501,7 @@ def make_avatar(src, out, d):
     im.paste(raw, mask=raw.getchannel("A"))
     (x0, y0, x1, y1), filled = _art_box(raw)
     w, h = x1 - x0, y1 - y0
-    zoom = float(os.getenv("LOGO_ZOOM", "1.12"))
+    zoom = float(os.getenv("LOGO_ZOOM", "1.0"))
     if filled:
         inset = int(0.012 * min(w, h))                                  # drop the anti-aliased white fringe at the edge
         x0, y0, x1, y1 = x0 + inset, y0 + inset, x1 - inset, y1 - inset
