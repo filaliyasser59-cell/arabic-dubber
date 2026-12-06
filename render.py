@@ -476,14 +476,43 @@ def ensure_assets():
 
 
 # ---------------------------------------------------------------- video
+def _art_box(im):
+    """Bounding box of the real artwork of a logo on a white (or transparent) background, without the stray white lines."""
+    a = np.asarray(im.convert("RGBA")).astype(np.int32)
+    opaque = a[:, :, 3] > 10
+    ink = opaque & (a[:, :, :3].min(axis=2) < 235)                   # anything that is not (nearly) white
+    if ink.sum() < 50:
+        return (0, 0, im.width, im.height), False
+    cols, rows = ink.mean(axis=0), ink.mean(axis=1)
+    xs, ys = np.flatnonzero(cols > 0.015), np.flatnonzero(rows > 0.015)    # ignore thin stray lines / dust
+    x0, x1, y0, y1 = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
+    box = ink[y0:y1, x0:x1]
+    t = max(2, int(0.04 * min(box.shape)))                              # the outer band of the box
+    band = np.concatenate([box[:t].ravel(), box[-t:].ravel(), box[:, :t].ravel(), box[:, -t:].ravel()])
+    return (int(x0), int(y0), int(x1), int(y1)), bool(band.mean() > 0.6)   # True = a filled picture (e.g. a dark square)
+
+
 def make_avatar(src, out, d):
-    """Round channel avatar from logo.png: tight crop around the drawing, gold ring, soft shadow. Returns its size."""
-    im = Image.open(src).convert("RGB")
-    box = im.convert("L").point(lambda p: 255 if p < 200 else 0).getbbox() or (0, 0, im.width, im.height)
-    half = max(box[2] - box[0], box[3] - box[1]) // 2 + int(0.10 * max(box[2] - box[0], box[3] - box[1]))
-    cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-    square = Image.new("RGB", (2 * half, 2 * half), "white")
-    square.paste(im, (half - cx, half - cy))
+    """Round channel avatar from logo.png with a gold ring and soft shadow. A logo that is a filled picture (a square with its
+    own background) is cropped to the artwork and enlarged to FILL the circle - no white margins or lines. A line-art logo
+    on white keeps a small margin. The circle itself keeps its size. Returns the size of the picture."""
+    raw = Image.open(src).convert("RGBA")
+    im = Image.new("RGB", raw.size, "white")
+    im.paste(raw, mask=raw.getchannel("A"))
+    (x0, y0, x1, y1), filled = _art_box(raw)
+    w, h = x1 - x0, y1 - y0
+    zoom = float(os.getenv("LOGO_ZOOM", "1.12"))
+    if filled:
+        inset = int(0.012 * min(w, h))                                  # drop the anti-aliased white fringe at the edge
+        x0, y0, x1, y1 = x0 + inset, y0 + inset, x1 - inset, y1 - inset
+        side = int(min(x1 - x0, y1 - y0) / max(zoom, 1.0))             # a square that fills the circle (corners are cut)
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        square = im.crop((cx - side // 2, cy - side // 2, cx - side // 2 + side, cy - side // 2 + side))
+    else:
+        half = max(w, h) // 2 + int(0.06 * max(w, h))
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        square = Image.new("RGB", (2 * half, 2 * half), "white")
+        square.paste(im, (half - cx, half - cy))
     S, ring = 4, max(3, d // 18)
     big = d * S
     face = square.resize((big - 2 * ring * S, big - 2 * ring * S), Image.Resampling.LANCZOS)
