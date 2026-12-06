@@ -1,42 +1,8 @@
 {
-  "processed": {
-    "eAHxurpY6Hs": {
-      "channel": "Dastan",
-      "date": "2026-12-05T22:10:59+00:00",
-      "title": "Releasing These Lobsters Into The Ocean Changed Everything 😨",
-      "youtube": null
-    },
-    "G2cAcwkWsqo": {
-      "channel": "Dastan",
-      "date": "2026-12-05T22:48:53+00:00",
-      "title": "Travel Places On Earth That Fooled Everyone✈️",
-      "youtube": null,
-      "skipped": "The video contains frames showing a woman wearing revealing swimwear (a bikini bottom in frame 2) and a low-cut backless outfit (frame 7), which exposes the back and thighs in a manner that conflicts "
-    },
-    "Y5BBbJhDQJk": {
-      "channel": "Dastan",
-      "date": "2026-12-05T22:54:49+00:00",
-      "title": "The Craziest Egyptian Tradition 😨",
-      "youtube": null
-    },
-    "Jzb3PAw8dsw": {
-      "channel": "Dastan",
-      "date": "2026-12-05T23:20:55+00:00",
-      "title": "Travel Places That Seem Unreal | Ep 3✈️",
-      "youtube": null
-    }
-  },
-  "channel_last_used": {
-    "Dastan": "2026-12-05T23:20:55+00:00"
-  },
+  "processed": {},
+  "channel_last_used": {},
   "failed": {},
-  "counter": 3,
-  "recent_cta": [
-    "الفيديو القادم سيصدمك بأمور أكثر غرابة، اشترك في القناة وشاهد ما سيحدث!",
-    "هل أعجبك هذا الصوت الفريد؟ اشترك الآن في القناة واكتشف معنا تقاليد الشعوب.",
-    "هل أذهلتك هذه الأماكن العجيبة؟ اشترك في القناة الآن ولا تفوت أروع الفيديوهات!"
-  ],
-  "cps": {
-    "gemini:Orus": 11.85
-  }
+  "counter": 0,
+  "recent_cta": [],
+  "cps": {}
 }
