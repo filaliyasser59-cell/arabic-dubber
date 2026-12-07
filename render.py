@@ -33,6 +33,8 @@ PRESET = os.getenv("X264_PRESET", "medium")
 CRF = os.getenv("X264_CRF", "16")               # lower = sharper / bigger file (16 is visually lossless for Shorts)
 RLM = "\u200f"                                  # right-to-left mark: keeps punctuation (! ، .) on the correct side
 LOGO_FILE = ROOT / "logo.png"                   # your channel logo (put it in the repo root)
+LOGO_SHAPE = os.getenv("LOGO_SHAPE", "square").lower()     # "square" (default, sits exactly over the source's own corner logo) or "circle"
+LOGO_SQUARE = int(os.getenv("LOGO_SQUARE", "60"))          # side of the square logo in px: the friend's square logo is 54 px, a few px more hide it completely
 LOGO_POS = (0.917, 0.057, 0.13)                 # avatar centre x, centre y (fractions) and diameter (fraction of width)
 PUNCT = "\u060c,.\u061f?!:\u061b"
 GFONTS_LIST = "https://fonts.google.com/download/list?family="          # + family name: lists the direct links of its files
@@ -287,7 +289,8 @@ def brand_line(job, T):
         pw, ph, px, py = stamp_geom(job["stamp"])
         bx = px + ph + (pw - ph) // 2 if LOGO_FILE.exists() else px + pw // 2
         return dlg(0, T, "Brand", f"{{\\an5\\pos({bx},{py + ph // 2})\\fs40}}{clean(job['brand'])}", 5)
-    return dlg(0, job.get("body_end", T), "Brand", f"{{\\an9\\pos(1032,215)}}{clean(job['brand'])}", 3)
+    by = int(LOGO_POS[1] * H + LOGO_SQUARE / 2 + 12) if LOGO_SHAPE != "circle" else 215
+    return dlg(0, job.get("body_end", T), "Brand", f"{{\\an9\\pos(1032,{by})}}{clean(job['brand'])}", 3)
 
 
 def badge_line(job, T):
@@ -492,6 +495,40 @@ def _art_box(im):
     return (int(x0), int(y0), int(x1), int(y1)), bool(band.mean() > 0.6)   # True = a filled picture (e.g. a dark square)
 
 
+def make_square_logo(src, out, size):
+    """The channel logo as a small crisp rounded square of exactly `size` px (no shadow, no padding), so it can sit exactly
+    over the corner logo of the source video and hide it completely. A filled logo (a picture with its own background) is
+    cropped to the artwork and fills the square; line art on white keeps a small margin. Thin gold frame."""
+    raw = Image.open(src).convert("RGBA")
+    im = Image.new("RGB", raw.size, "white")
+    im.paste(raw, mask=raw.getchannel("A"))
+    (x0, y0, x1, y1), filled = _art_box(raw)
+    w, h = x1 - x0, y1 - y0
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    if filled:
+        inset = int(0.012 * min(w, h))
+        side = min(w, h) - 2 * inset
+        square = im.crop((cx - side // 2, cy - side // 2, cx - side // 2 + side, cy - side // 2 + side))
+    else:
+        half = max(w, h) // 2 + int(0.06 * max(w, h))
+        square = Image.new("RGB", (2 * half, 2 * half), "white")
+        square.paste(im, (half - cx, half - cy))
+    S = 4
+    big = size * S
+    face = square.resize((big, big), Image.Resampling.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (big, big), 0)
+    rad = max(3, int(size * 0.14)) * S
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=rad, fill=255)
+    ring = max(1, size // 30) * S
+    framed = Image.new("RGBA", (big, big), (255, 196, 0, 255))        # gold frame = the colour behind a slightly smaller picture
+    inner = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(inner).rounded_rectangle((ring, ring, big - 1 - ring, big - 1 - ring), radius=max(2, rad - ring), fill=255)
+    framed.paste(face, (0, 0), inner)
+    framed.putalpha(mask)
+    framed.resize((size, size), Image.Resampling.LANCZOS).save(out)
+    return size, size
+
+
 def make_avatar(src, out, d):
     """Round channel avatar from logo.png with a gold ring and soft shadow. A logo that is a filled picture (a square with its
     own background) is cropped to the artwork and enlarged to FILL the circle - no white margins or lines. A line-art logo
@@ -572,7 +609,13 @@ def branding(cur, job, work, first_idx):
             ai = add(work / "avatar_small.png")
             fx.append(f"[{cur}][{ai}:v]overlay=x={int(ax)}:y={int(py + ph / 2 - ah / 2)}[st2]")
             cur = "st2"
-    if has_logo:
+    if has_logo and LOGO_SHAPE != "circle":
+        cx, cy, _ = job.get("logo_pos") or LOGO_POS
+        make_square_logo(LOGO_FILE, work / "logo_square.png", LOGO_SQUARE)
+        ai = add(work / "logo_square.png")
+        fx.append(f"[{cur}][{ai}:v]overlay=x={int(cx * W - LOGO_SQUARE / 2)}:y={int(cy * H - LOGO_SQUARE / 2)}[lg]")
+        cur = "lg"
+    elif has_logo:
         cx, cy, dia = job.get("logo_pos") or LOGO_POS
         aw, ah = make_avatar(LOGO_FILE, work / "avatar.png", int(dia * W))
         ai = add(work / "avatar.png")
