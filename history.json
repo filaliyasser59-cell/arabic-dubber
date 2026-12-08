@@ -5,17 +5,25 @@
       "date": "2026-12-08T04:28:22+00:00",
       "title": "The Craziest Egyptian Tradition 😨",
       "youtube": null
+    },
+    "eAHxurpY6Hs": {
+      "channel": "Dastan",
+      "date": "2026-12-08T20:34:32+00:00",
+      "title": "Releasing These Lobsters Into The Ocean Changed Everything 😨",
+      "youtube": "https://youtube.com/shorts/2MSFvMP4Q-U"
     }
   },
   "channel_last_used": {
-    "Original channel": "2026-12-08T04:28:22+00:00"
+    "Original channel": "2026-12-08T04:28:22+00:00",
+    "Dastan": "2026-12-08T20:34:32+00:00"
   },
   "failed": {},
-  "counter": 1,
+  "counter": 2,
   "recent_cta": [
-    "هل تحب التعرف على تقاليد الشعوب؟ اشترك في القناة وشاهد فيديوهاتنا القادمة!"
+    "هل تحب التعرف على تقاليد الشعوب؟ اشترك في القناة وشاهد فيديوهاتنا القادمة!",
+    "إذا أعجبك هذا السر البحري، اشترك في القناة ليصلك كل جديد وممتع!"
   ],
   "cps": {
-    "gemini:Orus": 11.16
+    "gemini:Orus": 12.21
   }
 }
