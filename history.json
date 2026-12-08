@@ -42,23 +42,37 @@
       "date": "2026-12-07T21:29:47+00:00",
       "title": "Cat Are Built Different 🐱",
       "youtube": "https://youtube.com/shorts/T4EYWuL2MkM"
+    },
+    "rhrf7XSEJyg": {
+      "channel": "Dastan",
+      "date": "2026-12-08T04:10:03+00:00",
+      "title": "Travel Places That Fooled Everyone | Ep 2✈️",
+      "youtube": null,
+      "skipped": "woman wearing a short dress exposing thighs"
+    },
+    "RynP42-Ua_0": {
+      "channel": "Dastan",
+      "date": "2026-12-08T04:14:31+00:00",
+      "title": "Cooking This Bread Is a Dangerous Job 😱",
+      "youtube": "https://youtube.com/shorts/Au852i2azi0"
     }
   },
   "channel_last_used": {
-    "Dastan": "2026-12-07T21:29:47+00:00",
+    "Dastan": "2026-12-08T04:14:31+00:00",
     "Original channel": "2026-12-07T13:03:03+00:00"
   },
   "failed": {},
-  "counter": 6,
+  "counter": 7,
   "recent_cta": [
     "هل أعجبك الفيديو؟ اشترك في القناة لتعرف المزيد.",
     "إن أردت اكتشاف المزيد من تقاليد العالم الجميلة، اشترك معنا في القناة الآن!",
     "هل تحب هذه الأماكن المدهشة؟ اشترك في القناة لترى معنا فيديوهات أغرب قريباً!",
     "إذا أدهشتك هذه المعلومة عن الحوت، اشترك في القناة وشاهد معنا كل جديد!",
     "إذا أدهشتك هذه الظاهرة النفسية العجيبة، اشترك في القناة لنتشارك المزيد من القصص الممتعة!",
-    "إذا أردت أن يتحول زر الإعجاب إلى قط، اشترك في القناة وجرب بنفسك الآن!"
+    "إذا أردت أن يتحول زر الإعجاب إلى قط، اشترك في القناة وجرب بنفسك الآن!",
+    "هل تجرؤ على خبز هذا اللواش بنفسك؟ اشترك في القناة لمشاهدة أشهى وأغرب الأطعمة!"
   ],
   "cps": {
-    "gemini:Orus": 11.61
+    "gemini:Orus": 11.17
   }
 }
