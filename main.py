@@ -3,6 +3,7 @@ import argparse
 import base64
 import os
 import shutil
+from datetime import datetime, timezone
 
 import dub
 import fetch
@@ -89,6 +90,13 @@ def main(argv=None):
     try:
         prepare_cookies()
         hist = load_history()
+        # The workflow is scheduled several times in the evening as a safety net (GitHub sometimes delays or skips a scheduled
+        # run). Only ONE scheduled run per day does the work: the later ones find today's mark and stop at once.
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        scheduled = os.getenv("GITHUB_EVENT_NAME") == "schedule" and not a.video
+        if scheduled and hist.get("last_scheduled_day") == today:
+            log.info("scheduled run: today's video (%s) was already made - nothing to do", today)
+            return
         res = meta = v = ch = None
         picks = 1 if a.video else int(os.getenv("MAX_PICKS", "8"))        # a rejected video is skipped, the next one is tried
         for attempt in range(picks):
@@ -133,6 +141,8 @@ def main(argv=None):
                                       "youtube": (uploaded or {}).get("url")}
         hist["channel_last_used"][ch["name"]] = now
         hist["counter"] += 1
+        if scheduled:
+            hist["last_scheduled_day"] = today
         write_json(HISTORY, hist)
         if os.getenv("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
