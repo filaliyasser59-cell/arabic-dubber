@@ -11,6 +11,11 @@ on:
         description: 'تجربة فقط: لا ترفع الفيديو إلى يوتيوب'
         type: boolean
         default: false
+      auto:
+        description: 'للاستعمال الآلي فقط (خدمة الجدولة الخارجية): فيديو واحد في اليوم'
+        type: string
+        required: false
+        default: ''
   schedule:
     # التشغيل الأساسي: 17:35 UTC = 18:35 بتوقيت الجزائر، فيُنشر الفيديو عاماً قرابة 19:00 (= 21:00 في العراق وسوريا والسعودية).
     # التشغيلان الآخران احتياط فقط: إن تأخر GitHub أو تخطّى التشغيل الأول يعمل أحدهما. وإن نجح الأول فهما يتوقفان فوراً
@@ -107,6 +112,7 @@ jobs:
           WATERMARK_ZONE: ${{ vars.WATERMARK_ZONE }}
           VIDEO_URL: ${{ inputs.video_url }}
           NO_UPLOAD: ${{ inputs.no_upload }}
+          AUTO_RUN: ${{ inputs.auto }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY }}
         run: |
           args=()
