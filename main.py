@@ -93,7 +93,7 @@ def main(argv=None):
         # The workflow is scheduled several times in the evening as a safety net (GitHub sometimes delays or skips a scheduled
         # run). Only ONE scheduled run per day does the work: the later ones find today's mark and stop at once.
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        scheduled = os.getenv("GITHUB_EVENT_NAME") == "schedule" and not a.video
+        scheduled = (os.getenv("GITHUB_EVENT_NAME") == "schedule" or os.getenv("AUTO_RUN") == "true") and not a.video
         if scheduled and hist.get("last_scheduled_day") == today:
             log.info("scheduled run: today's video (%s) was already made - nothing to do", today)
             return
