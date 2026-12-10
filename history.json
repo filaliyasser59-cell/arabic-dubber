@@ -30,22 +30,36 @@
       "date": "2026-12-09T02:57:02+00:00",
       "title": "Cat Are Built Different 🐱",
       "youtube": "https://youtube.com/shorts/AiotSebDkPU"
+    },
+    "rhrf7XSEJyg": {
+      "channel": "Dastan",
+      "date": "2026-12-10T17:36:49+00:00",
+      "title": "Travel Places That Fooled Everyone | Ep 2✈️",
+      "youtube": null,
+      "skipped": "Frame shows a woman wearing an outfit that exposes her thighs in a revealing manner."
+    },
+    "RynP42-Ua_0": {
+      "channel": "Dastan",
+      "date": "2026-12-10T17:42:50+00:00",
+      "title": "Cooking This Bread Is a Dangerous Job 😱",
+      "youtube": "https://youtube.com/shorts/mj2ePqgSbTA"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-09T02:57:02+00:00"
+    "Dastan": "2026-12-10T17:42:50+00:00"
   },
   "failed": {},
-  "counter": 4,
+  "counter": 5,
   "recent_cta": [
     "هل تحب التعرف على تقاليد الشعوب؟ اشترك في القناة وشاهد فيديوهاتنا القادمة!",
     "إذا أعجبك هذا السر البحري، اشترك في القناة ليصلك كل جديد وممتع!",
     "اضغط على زر الإعجاب واشترك في القناة لاكتشاف أروع الأماكن حول العالم معنا!",
-    "لو أعجبك قط سفينكس الصلع، اشترك في القناة ولا تخَف على شعرك!"
+    "لو أعجبك قط سفينكس الصلع، اشترك في القناة ولا تخَف على شعرك!",
+    "إذا أدهشك تحضير هذا الخبز التقليدي، اشترك في القناة لاكتشاف أغرب الأطعمة معنا!"
   ],
   "cps": {
-    "gemini:Orus": 12.06
+    "gemini:Orus": 12.09
   },
-  "last_scheduled_day": "2026-12-09"
+  "last_scheduled_day": "2026-12-10"
 }
