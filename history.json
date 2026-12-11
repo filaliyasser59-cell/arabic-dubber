@@ -43,23 +43,37 @@
       "date": "2026-12-10T17:42:50+00:00",
       "title": "Cooking This Bread Is a Dangerous Job 😱",
       "youtube": "https://youtube.com/shorts/mj2ePqgSbTA"
+    },
+    "ZaSGP6ke3iI": {
+      "channel": "Dastan",
+      "date": "2026-12-11T18:49:30+00:00",
+      "title": "Travel Places That Fooled Everyone✈️",
+      "youtube": null,
+      "skipped": "Contains a woman wearing an off-the-shoulder outfit exposing her shoulders and back."
+    },
+    "A6w6Rj_a1og": {
+      "channel": "Dastan",
+      "date": "2026-12-11T18:55:17+00:00",
+      "title": "Travel Places That Seem Unreal | Ep 2✈️",
+      "youtube": "https://youtube.com/shorts/mPouO5CqVIs"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-10T17:42:50+00:00"
+    "Dastan": "2026-12-11T18:55:17+00:00"
   },
   "failed": {},
-  "counter": 5,
+  "counter": 6,
   "recent_cta": [
     "هل تحب التعرف على تقاليد الشعوب؟ اشترك في القناة وشاهد فيديوهاتنا القادمة!",
     "إذا أعجبك هذا السر البحري، اشترك في القناة ليصلك كل جديد وممتع!",
     "اضغط على زر الإعجاب واشترك في القناة لاكتشاف أروع الأماكن حول العالم معنا!",
     "لو أعجبك قط سفينكس الصلع، اشترك في القناة ولا تخَف على شعرك!",
-    "إذا أدهشك تحضير هذا الخبز التقليدي، اشترك في القناة لاكتشاف أغرب الأطعمة معنا!"
+    "إذا أدهشك تحضير هذا الخبز التقليدي، اشترك في القناة لاكتشاف أغرب الأطعمة معنا!",
+    "الفيديو القادم سيصدمك بأماكن أكثر جنونًا، اشترك في القناة الآن لتكتشفها معنا!"
   ],
   "cps": {
-    "gemini:Orus": 12.09
+    "gemini:Orus": 13.0
   },
   "last_scheduled_day": "2026-12-10"
 }
