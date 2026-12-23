@@ -117,26 +117,39 @@
       "date": "2026-12-23T08:19:41+00:00",
       "title": "This Girl Was So Confused   😱",
       "youtube": "https://youtube.com/shorts/fhmUltC4gjQ"
+    },
+    "YiIjloLzj_I": {
+      "channel": "Dastan",
+      "date": "2026-12-23T17:37:19+00:00",
+      "title": "The Most Unique Bicycle Ever 🚲",
+      "youtube": null,
+      "skipped": "The video contains close-up shots of people riding bicycles with focus on rear body parts and tight sportswear that reveals body contours in a suggestive manner."
+    },
+    "alKu_ktJKBM": {
+      "channel": "Dastan",
+      "date": "2026-12-23T17:44:00+00:00",
+      "title": "Don't Remove Barnacles From Whales 🐋",
+      "youtube": "https://youtube.com/shorts/VcAfOfgdv8w"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-23T08:19:41+00:00"
+    "Dastan": "2026-12-23T17:44:00+00:00"
   },
   "failed": {},
-  "counter": 15,
+  "counter": 16,
   "recent_cta": [
-    "هل أدهشتك هذه المعلومة؟ اضغط إعجاباً واشترك في القناة للمزيد!",
     "إذا أذهلتك هذه الوجهات الطبيعية الخلابة، اشترك في القناة لتشاهد أغرب الوجهات معنا!",
     "شكراً لمشاهدتكم، وإذا أدهشتكم جولة متحف الشوكولاتة اشتركوا في القناة واضغطوا إعجاباً للمزيد!",
     "إذا أذهلتك حقيقة هذه الخدعة، اشترك في القناة واضغط إعجابًا لنكشف لك المزيد من الخدع!",
     "هل أدهشك هذا الجسم المقطع؟ اضغط إعجاباً واشترك في القناة معنا!",
     "هل أدهشتك أرباح الغواصين؟ اشترك في القناة واضغط إعجاباً للمزيد!",
     "إذا أعجبتك قصة ثُقْب المَجْد، اشترك في القناة واضغط إعجاباً لاكتشاف المزيد معنا!",
-    "هل أدهشك تطاير الماء مع الريح؟ اضغط إعجاباً واشترك في القناة للمزيد!"
+    "هل أدهشك تطاير الماء مع الريح؟ اضغط إعجاباً واشترك في القناة للمزيد!",
+    "إذا كنت تحب الحيتان وتخاف على جلدها الناعم، اشترك في القناة واضغط إعجاباً للمزيد!"
   ],
   "cps": {
-    "gemini:Orus": 13.51
+    "gemini:Orus": 12.81
   },
-  "last_scheduled_day": "2026-12-22"
+  "last_scheduled_day": "2026-12-23"
 }
