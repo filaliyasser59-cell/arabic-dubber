@@ -123,9 +123,15 @@ def main(argv=None):
                 hist["processed"][v["id"]] = {"channel": ch["name"], "date": now_iso(), "title": v["title"],
                                               "youtube": None, "skipped": str(e)[:200]}
                 write_json(HISTORY, hist)
-            except Exception:
-                hist["failed"][v["id"]] = hist["failed"].get(v["id"], 0) + 1
-                write_json(HISTORY, hist)
+            except Exception as e:
+                text = str(e).lower()
+                temporary = any(k in text for k in ("not a bot", "sign in to confirm", "429", "timed out", "timeout", "temporar",
+                                                    "connection", "unable to download", "quota", "rate limit", "http error 5"))
+                if temporary:        # YouTube / network / quota hiccup: the video is fine, the next trigger tries it again
+                    log.warning("temporary problem - the video is NOT marked as failed: %s", str(e)[:200])
+                else:
+                    hist["failed"][v["id"]] = hist["failed"].get(v["id"], 0) + 1
+                    write_json(HISTORY, hist)
                 raise
         if res is None:
             log.info("no suitable video found after %d tries", picks)
@@ -135,7 +141,10 @@ def main(argv=None):
                 uploaded = upload.upload_video(res["video"], meta, res["thumb"])
                 log.info("uploaded: %s", uploaded["url"])
             except Exception as e:  # noqa: BLE001
-                log.error("upload failed - the video stays in output/ and is kept as an Artifact: %s", str(e)[:300])
+                # Do NOT mark the video / the day as done: the run fails (red) and the next trigger of the day retries.
+                # The finished video is kept as an Artifact meanwhile.
+                log.error("UPLOAD FAILED - not marked as done, will be retried: %s", str(e)[:300])
+                raise
         now = now_iso()
         hist["processed"][v["id"]] = {"channel": ch["name"], "date": now, "title": v["title"],
                                       "youtube": (uploaded or {}).get("url")}
