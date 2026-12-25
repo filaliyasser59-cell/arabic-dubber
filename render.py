@@ -303,7 +303,7 @@ def badge_line(job, T):
 def end_times(job):
     """(t_end, t_like, t_sub, T): end card start, 'like' click, 'subscribe' click, total length."""
     t_end = job["body_end"]
-    return t_end, t_end + 2.2, t_end + 3.0, t_end + job["end_len"]
+    return t_end, t_end + 1.5, t_end + 2.1, t_end + job["end_len"]
 
 
 def wrap_two(font, text, fs, max_w=640):
