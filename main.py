@@ -15,7 +15,7 @@ import upload
 from utils import COOKIES, HISTORY, OUT, WORK, log, now_iso, read_json, set_output, write_json
 
 END_TEXT = os.getenv("END_TEXT", "تابعنا لمزيد من الحقائق")
-ENERGY = float(os.getenv("VOICE_ENERGY", "1.06"))   # >1: the script is written for a slightly faster, more energetic delivery
+ENERGY = float(os.getenv("VOICE_ENERGY", "1.12"))   # >1: the script is written for a slightly faster, more energetic delivery
 BADGE = os.getenv("BADGE_TEXT", "")          # optional badge, e.g. "حقيقة رقم {n}" (off by default)
 
 
@@ -72,7 +72,7 @@ def process(ch, v, hist, filter_content=False):
            "brand": os.getenv("BRAND", "")}
     res = render.build(job, OUT)
     meta = upload.build_metadata(tr, END_TEXT)
-    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "cta": tr["cta"], "facts": tr.get("facts", [])})
+    write_json(OUT / "metadata.json", {**meta, "source": v["url"], "cta": tr["cta"], "facts": tr.get("facts", []), "extras": tr.get("extras", [])})
     write_json(OUT / "transcript.json", {"original": [s["text"] for s in segs], "arabic": tr["sentences"], "cta": tr["cta"]})
     hist["recent_cta"] = (hist.get("recent_cta", []) + [tr["cta"]])[-8:]
     return res, meta
