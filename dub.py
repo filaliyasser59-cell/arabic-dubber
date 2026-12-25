@@ -25,7 +25,7 @@ from utils import log, retry, run
 
 SR = 48000
 PROVIDER = os.getenv("TTS_PROVIDER", "auto").lower()
-GEMINI_VOICE = os.getenv("GEMINI_TTS_VOICE", "Puck")     # Puck (upbeat), Fenrir (excitable), Charon, Orus, Kore, Zephyr...
+GEMINI_VOICE = os.getenv("GEMINI_TTS_VOICE", "Fenrir")     # Puck (upbeat), Fenrir (excitable), Charon, Orus, Kore, Zephyr...
 GEMINI_MODELS = [m.strip() for m in os.getenv(
     "GEMINI_TTS_MODELS", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview,"
     "gemini-2.5-flash-preview-tts").split(",") if m.strip()]    # each model has its own free daily quota: they are tried in order
@@ -41,7 +41,7 @@ MIN_TEMPO = float(os.getenv("MIN_TEMPO", "1.0"))         # never slow it down (a
 MAX_STRETCH = float(os.getenv("MAX_STRETCH", "1.12"))    # the video may be slowed by at most 12 % (instead of freezing)
 START = 0.35                                             # first word starts here (s)
 MIN_GAP, MAX_GAP = 0.12, 1.30                            # pause between two sentences (s)
-END_MIN = 4.8                                            # shortest end card (s)
+END_MIN = float(os.getenv("END_MIN", "3.8"))                                            # shortest end card (s)
 PROBE = "هل تعلم أن في أعماق المحيط مخلوقات غريبة لم يكتشفها أحد من قبل، وأن بعضها يعيش مئات السنين؟"
 _last_groq = [0.0]
 
@@ -511,9 +511,9 @@ def build_voice(sentences, cta, duration, out_wav, work):
     speech_end = placed[-1][2]
     body_end = max(vlen, speech_end + 0.3)                  # the end card starts when both video and narration are done
 
-    cta_start = body_end + 0.45
+    cta_start = body_end + 0.3
     cta_end = cta_start + len(cx) / SR
-    end_len = max(END_MIN, cta_end + 1.3 - body_end)
+    end_len = max(END_MIN, cta_end + 1.2 - body_end)
 
     buf = np.zeros(int((cta_end + 2.0) * SR), dtype=np.float32)
     for _, s, _, x, _ in placed:
