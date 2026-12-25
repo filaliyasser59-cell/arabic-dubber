@@ -24,15 +24,17 @@ SUBSCRIBE = re.compile(r"اشترك|اشتركوا|الاشتراك|اشتراك
 HOOKS = ["حقيقة ستصدمك!", "هل كنت تعلم هذا؟", "معلومة لن تصدقها!", "شاهد حتى النهاية!"]
 
 # closing "like + subscribe" lines: the LLM writes a fresh one every time; these are the fallback (also random)
-CTAS = [
-    "إذا أعجبك ما سمعت فاضغط إعجاب واشترك في القناة، فغداً حقيقة أغرب بانتظارك!",
-    "لا تذهب قبل أن تضغط لايك وتشترك، فأمامنا الكثير من الحقائق المدهشة.",
-    "هل أدهشتك هذه المعلومة؟ اضغط إعجاب واشترك حتى تصلك الحقيقة التالية.",
-    "ساعدنا بإعجاب سريع واشتراك في القناة، وسنهديك معلومة تصدمك في كل مرة.",
-    "اشترك الآن وفعّل الجرس، وكن أول من يعرف الحقائق الجديدة!",
-    "أعجبك ما شاهدت؟ لايك واشتراك، ولنا لقاء مع حقيقة أخرى لن تصدقها.",
-    "شكراً لمشاهدتك، اضغط زر الاشتراك وضع إعجاباً ليصلك المزيد من الأسرار.",
-    "هناك الكثير من الأسرار بانتظارك، فاشترك في القناة ولا تنسَ الإعجاب!",
+CTAS = [      # SHORT closing lines spoken over the end card (one is chosen each time, none repeats until all were used)
+    "لا تنسَ متابعة القناة!",
+    "تابعنا ليصلك كل جديد!",
+    "اشترك في القناة ولا تفوّت الجديد.",
+    "اضغط اشتراك ليصلك المزيد!",
+    "المزيد في انتظارك، فتابع القناة!",
+    "لا يفوتك جديدنا، اشترك الآن!",
+    "اشترك الآن وفعّل الجرس!",
+    "قناتنا مليئة بالمفاجآت، فاشترك!",
+    "تابعنا، فغداً حقيقة جديدة!",
+    "انضم إلينا واشترك في القناة!",
 ]
 CTA_STYLES = [
     "warm and friendly, like talking to a close friend",
@@ -66,16 +68,18 @@ BEATS:
 """
 
 WRITE_PROMPT = """Write the Arabic voice-over for a short vertical video that lasts {seconds} seconds.
-Your job is to RE-TELL, in excellent simple Arabic, exactly what the original speaker said - the same meaning, the same
-details, the same order. A friend of the speaker will compare your script with the original, so it must be faithful.
+Your job is to RE-TELL, in excellent simple Arabic, what the original speaker said - the same meaning, the same details, the
+same order - and to ENRICH it with the verified extra facts below. A friend of the speaker will compare your script with the
+original, so every item of the video must be there.
 
 WHAT THE SPEAKER SAID (keep every item, in this order): {facts}
+VERIFIED EXTRA FACTS (true, from research - weave them in naturally right after the item they belong to): {extras}
 Topic: {topic}
 Arabic words for names / terms: {names}
 
 FAITHFULNESS - the most important rules
-- Every sentence must come from the items above. Never add facts, numbers, names, places, examples or claims that are
-  not there. Never drop an item and never change what it means.
+- Every sentence must come from the items above or from the VERIFIED EXTRA FACTS. Never add any other facts, numbers, names,
+  places, examples or claims. Never drop an item of the video and never change what it means.
 - LANGUAGE LEVEL - very simple Modern Standard Arabic (فصحى بسيطة): the everyday words that EVERY Arab, from Morocco to Iraq,
   understands at once, like a friendly presenter talking to a general audience. Not dialect (no عامية: never "شو، كتير، هيك،
   ليش، دلوقتي، مرة، حيل"...) but also not literary or bookish: no rare, old, poetic or "heavy" words, no unusual verb forms
@@ -91,22 +95,23 @@ FAITHFULNESS - the most important rules
   (tashkeel) on THAT word only, e.g. the animals "أُسُود" (not the colour أَسْوَد), "عِلْم" vs "عَلَم", "مَلِك" vs "مَلَك",
   "حُبّ" vs "حَبّ". Plural of أسد is أُسُود, singular is أَسَد. No tashkeel on words that are not ambiguous.
 
-LENGTH: the narration is spoken from the first second to the last one. Write between {min_chars} and {max_chars} Arabic
-characters in total (spaces included), aim for about {target_chars}. When the faithful telling is shorter than that, fill the
-time ONLY by: explaining an item again in simpler words, linking items with their cause and effect (only when the items say
-so), short rhetorical questions, and a final recap of what was said. When it is longer, make sentences tighter but keep
-every item.
+COMPLETENESS - it must read like a polished mini-documentary, never like something cut:
+- a gripping opening, a clear development in which each sentence leads naturally to the next (use links such as لكن، لذلك،
+  والأغرب، والسبب؟), and a strong closing sentence that answers the question the opening raised.
+- no item left half told, no sudden jump, no sentence that ends abruptly or depends on something that was dropped.
 
-STYLE: an energetic, enthusiastic storyteller who is excited to share this. Short spoken sentences (max 14 words), a
-gripping first sentence, a satisfying last one, varied sentence openings, exclamations and questions where natural.
-Simple Modern Standard Arabic every Arab viewer understands at once, never stiff, never word-by-word. Arabic letters only:
-no Latin / {lang} letters. Numbers below eleven as words. Use , . ? ! so the captions break well. Do not mention the
-original video, the channel or translation. NO like / subscribe request inside "sentences".
+LENGTH: the narration is spoken from the first second to the last one. Write between {min_chars} and {max_chars} Arabic
+characters in total (spaces included), aim for about {target_chars}. To fill the time use, in this order: the verified extra
+facts, explaining an item again in simpler words, linking items with their cause and effect (only when the facts say so), short
+rhetorical questions, and a final recap. When the text is too long, make sentences tighter but keep every item of the video.
+
+STYLE: a lively, enthusiastic presenter who is genuinely excited to share this, speaking briskly. Short spoken sentences (max 14
+words), exclamations at the surprising moments, questions to keep the viewer curious, varied sentence openings. Never stiff,
+never word-by-word. Arabic letters only: no Latin / {lang} letters. Numbers below eleven as words. Use , . ? ! so the captions
+break well. Do not mention the original video, the channel, research or translation. NO like / subscribe request anywhere.
 
 FIELDS
 - "sentences": the spoken sentences, in order (usually 8-30).
-- "cta": ONE closing line (8-18 words) asking the viewer to like and subscribe; it must contain a form of "اشترك".
-  Style for THIS video: {cta_style}. It must NOT repeat or closely copy any of these recent lines: {recent}
 - "hook": a curiosity-sparking Arabic opening line, max 6 words, that names the REAL subject of this video (for example
   "الأسود تفعل هذا لسبب غريب!"). Never a generic phrase such as "معلومة لن تصدقها". Not a copy of sentence 1.
 - "thumb": the thumbnail title as a list of exactly 2 very short Arabic lines (1-3 words each, 5 words max in total).
@@ -116,7 +121,7 @@ FIELDS
   Bad: ["مصاصة النمر", "سر مجمد"] (nobody understands it). Specific to THIS video, true to it.
 - "title": Arabic, max 60 characters, no emoji. "description": two short Arabic sentences.
 - "hashtags": 5 short words (Arabic or English) without '#', use _ instead of spaces.
-Return ONLY JSON: {{"sentences": ["..."], "cta": "...", "hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
+Return ONLY JSON: {{"sentences": ["..."], "hook": "...", "thumb": ["...", "..."], "title": "...", "description": "...", "hashtags": ["..."]}}
 """
 
 PROOF_PROMPT = """You are a meticulous Arabic copy-editor with a native ear. Below are (1) what the original speaker said, in
@@ -322,11 +327,6 @@ def check(data, lo, hi, recent, soft):
                 f"would leave the video silent. Lengthen it ONLY by explaining the same items again in simpler words, linking them, short questions and a recap - never by adding new facts")
     if total > hi * f_hi:
         return f"the narration has {total} characters but it must have between {lo} and {hi}: shorten it"
-    cta = str(data.get("cta") or "").strip()
-    if not AR.search(cta) or FOREIGN.search(cta) or not SUBSCRIBE.search(cta) or not 15 <= len(cta) <= 200:
-        return "\"cta\" must be one Arabic sentence of 8-18 words that asks to like and subscribe (contains اشترك)"
-    if cta in recent:
-        return "\"cta\" repeats a recent line - write a new one"
     return None
 
 
@@ -357,6 +357,127 @@ def fallback(segs, title, recent):
             "description": " ".join(lines[:2])[:300], "hashtags": ["حقائق", "معلومات", "هل_تعلم"]}
 
 
+RESEARCH_PROMPT = """You are a careful fact researcher for a short video. Below is the title and what the video says (English).
+Search the web and find RELIABLE extra information about its subject that makes a richer, more interesting voice-over: what the
+thing is, who / where, why it happens, how it works, one surprising related fact, a useful comparison.
+If the clip is just funny, a prank or an experiment with little real-world information, give background about its SUBJECT
+instead (the animal, the object, the place, the science behind it).
+Rules: only facts supported by what you found (or common knowledge you are 100% sure of). No guesses, no rumours; no exact
+numbers or dates unless a source gives them. Do not repeat what the video already says.
+Return ONLY JSON: {{"extras": ["one clear English sentence per item, 3 to 8 items"], "sources": ["site or url"]}}
+TITLE: {title}
+THE VIDEO SAYS: {facts}
+"""
+
+EXTRACT_PROMPT = """Below are the title of a short video, what it says (English) and text excerpts from encyclopedia pages.
+Pick 3 to 6 TRUE, interesting facts about the video's subject that are stated in the excerpts and that the video does NOT already
+say. Copy numbers exactly as written; never invent anything. If the excerpts are irrelevant return an empty list.
+Return ONLY JSON: {{"extras": ["one clear English sentence per item"]}}
+TITLE: {title}
+THE VIDEO SAYS: {facts}
+EXCERPTS: {snippets}
+"""
+
+KNOWLEDGE_PROMPT = """Give 3 to 5 facts about the subject of this short video that you are 100% CERTAIN are true and widely known
+(what it is, why it happens, a well-known related fact). No exact numbers or dates unless you are completely sure. Do not repeat what
+the video says. If you are not sure of anything return an empty list.
+Return ONLY JSON: {{"extras": ["one clear English sentence per item"]}}
+TITLE: {title}
+THE VIDEO SAYS: {facts}
+"""
+
+
+def _json_in(text):
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if not m:
+        raise ValueError("no JSON in the answer")
+    return json.loads(m.group(0))
+
+
+def _clean_extras(data):
+    items = data.get("extras") if isinstance(data, dict) else None
+    out = []
+    for x in items or []:
+        x = str(x).strip()
+        if 15 <= len(x) <= 400 and x not in out:
+            out.append(x)
+    return out[:8]
+
+
+def _gemini_search(prompt):
+    """One question to Gemini with Google Search switched on. Returns (text, [source urls]) or (None, [])."""
+    from dub import gemini_key
+    key = gemini_key()
+    if not key:
+        return None, []
+    models = [m.strip() for m in (os.getenv("RESEARCH_MODELS") or os.getenv("LLM_MODEL") or "").split(",") if m.strip().startswith("gemini")]
+    models = models or ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+    for model in models:
+        try:
+            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                              headers={"x-goog-api-key": key}, timeout=120,
+                              json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                    "tools": [{"google_search": {}}], "generationConfig": {"temperature": 0.2}})
+            if r.status_code != 200:
+                log.warning("research with %s: HTTP %s", model, r.status_code)
+                continue
+            cand = (r.json().get("candidates") or [{}])[0]
+            text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
+            chunks = (cand.get("groundingMetadata") or {}).get("groundingChunks") or []
+            return text, [c["web"]["uri"] for c in chunks if c.get("web", {}).get("uri")][:5]
+        except Exception as e:  # noqa: BLE001
+            log.warning("research with %s failed: %s", model, str(e)[:120])
+    return None, []
+
+
+def _wikipedia(query, limit=2):
+    """Intro texts of the best matching Wikipedia pages (English, then Arabic). Free, no key."""
+    out = []
+    for lang in ("en", "ar"):
+        try:
+            base = f"https://{lang}.wikipedia.org/w/api.php"
+            hits = requests.get(base, timeout=20, params={"action": "query", "list": "search", "srsearch": query, "format": "json",
+                                                          "srlimit": limit}).json()["query"]["search"]
+            for h in hits:
+                page = requests.get(base, timeout=20, params={"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1,
+                                                              "titles": h["title"], "format": "json"}).json()["query"]["pages"]
+                txt = next(iter(page.values())).get("extract", "")
+                if len(txt) > 200:
+                    out.append(f"[{lang}.wikipedia: {h['title']}] {txt[:1500]}")
+        except Exception as e:  # noqa: BLE001
+            log.warning("wikipedia (%s) failed: %s", lang, str(e)[:100])
+    return out[:3]
+
+
+def research(topic, title, facts):
+    """Verified extra facts about the video's subject (English sentences), so the narration is richer than a plain retelling.
+    1) Gemini + Google Search  2) Wikipedia excerpts read by the LLM  3) the LLM's own certain knowledge. [] when nothing is found."""
+    if os.getenv("RESEARCH", "1") == "0" or not facts:
+        return []
+    facts_json = json.dumps(facts, ensure_ascii=False)
+    extras, how = [], ""
+    try:
+        text, srcs = _gemini_search(RESEARCH_PROMPT.format(title=title, facts=facts_json))
+        if text:
+            extras = _clean_extras(_json_in(text))
+            how = "Google Search" + (f" ({', '.join(srcs[:2])})" if srcs else "")
+    except Exception as e:  # noqa: BLE001
+        log.warning("search research unusable: %s", str(e)[:120])
+    if not extras:
+        snippets = _wikipedia(topic or title)
+        if snippets:
+            d = ask(EXTRACT_PROMPT.format(title=title, facts=facts_json, snippets=json.dumps(snippets, ensure_ascii=False)),
+                    validate=lambda d: None if isinstance(d.get("extras"), list) else "no extras list", temperature=0.1, effort="low")
+            extras, how = _clean_extras(d or {}), "Wikipedia"
+    if not extras:
+        d = ask(KNOWLEDGE_PROMPT.format(title=title, facts=facts_json),
+                validate=lambda d: None if isinstance(d.get("extras"), list) else "no extras list", temperature=0.1, effort="low")
+        extras, how = _clean_extras(d or {})[:4], "model knowledge"
+    log.info("research: %d extra facts via %s", len(extras), how or "nothing found")
+    return extras
+
+
+
 def pick_cta(recent):
     fresh = [c for c in CTAS if c not in recent] or CTAS
     return random.choice(fresh)
@@ -372,7 +493,8 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
     keyed = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY"))
     brief = understand(segs, title, english) if keyed else {}
     facts = brief.get("facts") or []
-    faithful = sum(len(str(f)) for f in facts)               # roughly what a faithful telling needs
+    extras = research(brief.get("topic") or title, title, facts) if facts else []
+    faithful = sum(len(str(f)) for f in facts) + sum(len(e) for e in extras)     # what a faithful, enriched telling needs
     lo = int(min(0.88 * target, 2.0 * faithful)) if faithful else int(0.88 * target)
     lo = max(lo, 80)
     hi = max(int(1.12 * target), int(lo * 1.15))
@@ -382,8 +504,8 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
         facts=json.dumps(facts, ensure_ascii=False) if facts
         else f'(not prepared - work out what was said from the transcript below and the title: {title}; English: {english})',
         names=json.dumps(brief.get("names") or {}, ensure_ascii=False), min_chars=lo, max_chars=hi,
-        target_chars=max(lo, min(target, hi)), cta_style=random.choice(CTA_STYLES),
-        recent=json.dumps(recent, ensure_ascii=False) if recent else "(none)") + \
+        target_chars=max(lo, min(target, hi)),
+        extras=json.dumps(extras, ensure_ascii=False) if extras else "(none found - use only the items of the video)") + \
         ("" if facts else "\nTRANSCRIPT: " + json.dumps(items, ensure_ascii=False))
     soft = {"n": 0}
     data = ask(prompt, validate=lambda d: check(d, lo, hi, recent, soft), temperature=0.3, effort="medium")
@@ -392,7 +514,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
         data = fallback(segs, title, recent)
     else:
         sents = [str(x).strip() for x in data["sentences"] if str(x).strip()]
-        data["sentences"] = proofread(sents, facts or [english or title], sum(len(x) for x in sents))
+        data["sentences"] = proofread(sents, (facts or [english or title]) + extras, sum(len(x) for x in sents))
     data["sentences"] = [str(x).strip() for x in data["sentences"] if str(x).strip()]
     if keyed and facts:                                  # dedicated pass: clear hook / thumbnail title / title from the FINAL script
         tt = ask(TITLES_PROMPT.format(facts=json.dumps(facts, ensure_ascii=False)) + json.dumps(data["sentences"], ensure_ascii=False),
@@ -401,7 +523,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
             for k in ("hook", "thumb", "title", "description", "hashtags"):
                 if tt.get(k):
                     data[k] = tt[k]
-    data["cta"] = str(data.get("cta") or "").strip() or pick_cta(recent)
+    data["cta"] = pick_cta(recent)                       # short, varied closing line (not written by the LLM)
     hook = str(data.get("hook") or "").strip().strip("\"'«»")
     data["hook"] = (hook if AR.search(hook) and not FOREIGN.search(hook) else random.choice(HOOKS))[:70]
     thumb = [str(x).strip().strip("\"'«»") for x in (data.get("thumb") or []) if str(x).strip()][:2]
@@ -414,6 +536,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
     data["description"] = str(data.get("description") or "").strip()
     data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
     data["facts"] = facts
+    data["extras"] = extras
     log.info("script: %d sentences, %d characters (target %d for %.0f s)", len(data["sentences"]),
              sum(len(x) for x in data["sentences"]), target, duration)
     return data
