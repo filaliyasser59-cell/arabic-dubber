@@ -47,15 +47,17 @@ FONT_PRESETS = {      # CAPTION_FONT=<name>: (Google Fonts family, file names by
     "plex": ("IBM Plex Sans Arabic", ["IBMPlexSansArabic-Bold.ttf"], 0.35),
     "changa": ("Changa", ["Changa-ExtraBold.ttf", "Changa-Bold.ttf"], 0.34),
     "lalezar": ("Lalezar", ["Lalezar-Regular.ttf"], 0.30),
+    "alexandria": ("Alexandria", ["Alexandria-ExtraBold.ttf", "Alexandria-Bold.ttf"], 0.40),
 }
 DEFAULT_FONT = "tajawal"
-_WIDTH_K = [0.34]                               # letter width of the chosen font (used to size banners without libraqm)
+_WIDTH_BY = {}                                  # letter width (em) of each chosen font file, used to size text without libraqm
+VIDEO_FONT_DEFAULT = "alexandria"                # font of the captions spoken in the video (the thumbnail / hook keep CAPTION_FONT)
 FALLBACK_FONTS = [      # only used when the chosen font cannot be downloaded
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Bold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-ExtraBold.ttf",
     "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Bold.ttf"]
-CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 80, 4, 22      # caption font size, words and letters allowed in one caption
+CAP_FS, CAP_MAX_WORDS, CAP_MAX_LETTERS = 72, 4, 22      # caption font size, words and letters allowed in one caption
 
 # end card layout (pixels on the 1080x1920 canvas)
 LOGO_D, LOGO_CY = 330, 600                      # big logo: diameter, centre y
@@ -96,23 +98,23 @@ def _family_links(family, names):
         return []
 
 
-def pick_font():
+def pick_font(env="CAPTION_FONT", default=DEFAULT_FONT):
     """The caption / hook / thumbnail font. Choose it with the variable CAPTION_FONT (tajawal, almarai, cairo, kufi,
     readex, plex, changa, lalezar; default tajawal). Order: a file you put in assets/fonts/, your CAPTION_FONT_URL,
     Google Fonts (static file of the chosen family), then the other families as a fallback."""
     fd = ASSETS / "fonts"
     fd.mkdir(parents=True, exist_ok=True)
-    want = os.getenv("CAPTION_FONT", DEFAULT_FONT).strip().lower()
-    order = [want if want in FONT_PRESETS else DEFAULT_FONT] + [k for k in FONT_PRESETS if k != want][:3]
+    want = os.getenv(env, default).strip().lower()
+    order = [want if want in FONT_PRESETS else default] + [k for k in FONT_PRESETS if k != want][:3]
     for name in order[:1]:
         fam, files, k = FONT_PRESETS[name]
         stem = fam.replace(" ", "")
         for p in sorted(fd.glob(f"{stem}*.ttf")):
             if _loadable(p):
-                _WIDTH_K[0] = k
-                log.info("caption font: %s (your file)", p.name)
+                _WIDTH_BY[str(p)] = k
+                log.info("%s: %s (your file)", env, p.name)
                 return p
-    user = os.getenv("CAPTION_FONT_URL", "").strip()
+    user = os.getenv("CAPTION_FONT_URL", "").strip() if env == "CAPTION_FONT" else ""
     tries = [(user, fd / user.rsplit("/", 1)[1].split("?")[0], 0.34)] if user else []
     for name in order:
         fam, files, k = FONT_PRESETS[name]
@@ -123,8 +125,8 @@ def pick_font():
             if not dest.exists():
                 _fetch(url, dest)
             if _loadable(dest):
-                _WIDTH_K[0] = k
-                log.info("caption font: %s (from %s)", dest.name, url[:70])
+                _WIDTH_BY[str(dest)] = k
+                log.info("%s: %s (from %s)", env, dest.name, url[:70])
                 return dest
             dest.unlink(missing_ok=True)
         except Exception as e:  # noqa: BLE001
@@ -225,7 +227,7 @@ def text_width(font, text, size):
             return ImageFont.truetype(str(font), size, layout_engine=ImageFont.Layout.RAQM).getlength(text)
         except Exception:  # noqa: BLE001
             pass
-    return size * (_WIDTH_K[0] * len(text.replace(" ", "")) + 0.24 * text.count(" "))
+    return size * (_WIDTH_BY.get(str(font), 0.36) * len(text.replace(" ", "")) + 0.24 * text.count(" "))
 
 
 def rrect(w, h, rad):
@@ -238,28 +240,39 @@ def rrect(w, h, rad):
 
 
 def caption_events_ass(font, timeline, anchor=None):
-    """Dialogue lines for the captions: big clean text with a soft dark outline and shadow, no box. `anchor` = (x, y)
-    puts the captions over a watermark in the middle of the picture."""
+    """Captions like a professionally edited short: bold modern font, thin dark outline + soft shadow (no box), one phrase at a
+    time. Each phrase POPS in (rises 22 px with a small overshoot while fading in) and, when there is a pause before the next one,
+    fades out softly; phrases that follow each other swap instantly (no flicker). `anchor` = (x, y) puts the captions over a
+    watermark in the middle of the picture."""
     out = []
     ax, ay = anchor if anchor else (540, CAP_Y)
-    for s, e, text in caption_events(timeline):
+    evs = caption_events(timeline)
+    for k, (s, e, text) in enumerate(evs):
         fs = CAP_FS
         tw = text_width(font, text, fs)
-        if tw > 940:                                   # keep the text inside the screen
-            fs = int(fs * 940 / tw)
+        if tw > 900:                                   # keep the text inside the screen
+            fs = int(fs * 900 / tw)
             tw = text_width(font, text, fs)
-        cx = min(max(ax, tw / 2 + 40), W - tw / 2 - 40)
-        tag = (f"\\an5\\pos({int(cx)},{int(ay)})\\fs{fs}\\fad(60,60)\\blur0.8"
-               f"\\fscx92\\fscy92\\t(0,140,\\fscx100\\fscy100)")
+        cx = min(max(ax, tw / 2 + 50), W - tw / 2 - 50)
+        nxt = evs[k + 1][0] if k + 1 < len(evs) else None
+        if nxt is not None and nxt - e < 0.30:
+            e = max(e, nxt)                            # next phrase follows at once: hold until it replaces this one
+            fade_out = 0
+        else:
+            fade_out = 140
+        tag = (f"\\an5\\move({int(cx)},{int(ay) + 22},{int(cx)},{int(ay)},0,170)\\fs{fs}\\fad(80,{fade_out})\\blur0.9"
+               f"\\fscx84\\fscy84\\t(0,150,\\fscx106\\fscy106)\\t(150,250,\\fscx100\\fscy100)")
         out.append(dlg(s, e, "Cap", f"{{{tag}}}{rtl(text)}", 1))
     return out
 
 
-def ass_header(font):
+def ass_header(font, cap_font=None):
     fn, b = font_names(font)
+    cfn, cb = font_names(cap_font or font)
 
-    def st(name, size, c1, c2, outc, back, border, outline, shadow, align, mh=80, mv=60):
-        return (f"Style: {name},{fn},{size},{c1},{c2},{outc},{back},{b},0,0,0,100,100,0,0,{border},{outline},"
+    def st(name, size, c1, c2, outc, back, border, outline, shadow, align, mh=80, mv=60, own=None):
+        f_, b_ = (cfn, cb) if own == "cap" else (fn, b)
+        return (f"Style: {name},{f_},{size},{c1},{c2},{outc},{back},{b_},0,0,0,100,100,0,0,{border},{outline},"
                 f"{shadow},{align},{mh},{mh},{mv},1")
     return "\n".join([
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0",
@@ -267,7 +280,7 @@ def ass_header(font):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
-        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, "&H00241408", "&H64000000", 1, 6, 3, 5, 0, 0),
+        st("Cap", CAP_FS, CAP_COLOR, CAP_COLOR, "&H00160D08", "&H78000000", 1, 4, 2, 5, 0, 0, own="cap"),
         st("Hook", 76, WHITE, WHITE, DARK, "&H50000000", 1, 0, 2, 5, 0, 0),
         st("Badge", 58, DARK, DARK, GOLD, "&H00000000", 3, 16, 0, 7, 0, 0),
         st("ThumbA", 140, WHITE, WHITE, DARK, "&H80000000", 1, 9, 4, 5, 0, 0),
@@ -338,9 +351,10 @@ def hook_events(font, text, t0=0.3, t1=3.3, fs=74, y=370):
             dlg(t0, t1, "Hook", f"{{{anim}\\fs{fs}}}{body}", 5)]
 
 
-def make_ass(font, job, T, anchor=None):
-    out = [ass_header(font)]
-    out += caption_events_ass(font, job["timeline"], anchor) + caption_events_ass(font, [job["cta"]])
+def make_ass(font, job, T, anchor=None, cap_font=None):
+    cap_font = cap_font or font
+    out = [ass_header(font, cap_font)]
+    out += caption_events_ass(cap_font, job["timeline"], anchor) + caption_events_ass(cap_font, [job["cta"]])
     out += hook_events(font, job["hook"])
     out.append(badge_line(job, T))
     out.append(brand_line(job, T))
@@ -830,7 +844,9 @@ def build(job, out_dir):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     font = pick_font()
+    cap_font = pick_font("VIDEO_CAPTION_FONT", VIDEO_FONT_DEFAULT)     # modern font for the spoken captions only
     shutil.copy(font, work / "fonts" / font.name)
+    shutil.copy(cap_font, work / "fonts" / cap_font.name)
     meta = probe(job["video"])
     t_end, t_like, t_sub, T = end_times(job)
     stretch = float(job.get("video_stretch") or 1.0)
@@ -840,7 +856,7 @@ def build(job, out_dir):
         log.warning("watermark search failed (%s) - continuing without it", str(e)[:150])
         wms = []
     anchor = caption_anchor(wms)
-    (work / "captions.ass").write_text(make_ass(font, job, T, anchor), encoding="utf-8")
+    (work / "captions.ass").write_text(make_ass(font, job, T, anchor, cap_font), encoding="utf-8")
     music, sfx = ensure_assets()
     parts, last = fit_chain(meta, job.get("cover"), stretch)
     patches, fallback = [], []
