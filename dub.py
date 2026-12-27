@@ -17,6 +17,7 @@ import re
 import subprocess
 import time
 import wave
+from pathlib import Path
 
 import numpy as np
 import requests
@@ -222,7 +223,7 @@ def _key(w):
     return re.sub("[^\u0621-\u064A]", "", w)
 
 
-def whisper_words(pcm, work):
+def whisper_word_dicts(pcm, work):
     """Word timestamps of an Arabic narration (Groq Whisper): [{"word", "start", "end"}]."""
     wav = work / "align.wav"
     p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-", "-ar", "16000",
@@ -246,7 +247,7 @@ def align_clips(pcm, texts, work):
     (1) anything spoken before the script (e.g. an instruction the engine read aloud) is dropped,
     (2) sentence boundaries are exact, (3) every word has its true time for the captions.
     Returns (clips, words) - words[k] = [(word, t_start, t_end)] relative to clip k."""
-    heard = whisper_words(pcm, work)
+    heard = whisper_word_dicts(pcm, work)
     toks = [t.split() for t in texts]
     flat = [(k, w) for k, ws in enumerate(toks) for w in ws]
     A = [_key(w) for _, w in flat]
@@ -438,6 +439,35 @@ def synth_all(texts, cta, work, provider):
     return ([synth(t, i, work, provider) for i, t in enumerate(texts)], synth(cta, "cta", work, provider), None, None)
 
 
+def post_align(pcm, placed, cta_text, cta_start):
+    """Word times for the captions measured on the FINAL narration (after speed change and placement), so the captions can
+    never drift away from the voice. Used for every sentence that has no exact word times yet. Returns
+    (words per sentence [(word, t0, t1)] or None, words of the CTA or None). Needs GROQ_API_KEY; any problem -> keeps what we have."""
+    if not os.getenv("GROQ_API_KEY"):
+        return None, None
+    heard = whisper_word_dicts(pcm, Path(os.getenv("WORK_DIR", "/tmp")))
+    toks = [t.split() for t, *_ in placed] + [cta_text.split()]
+    flat = [w for ws in toks for w in ws]
+    A = [_key(w) for w in flat]
+    B = [_key(x["word"]) for x in heard]
+    ts, te = [None] * len(A), [None] * len(A)
+    for i, j, n in difflib.SequenceMatcher(None, A, B, autojunk=False).get_matching_blocks():
+        for q in range(n):
+            ts[i + q], te[i + q] = float(heard[j + q]["start"]), float(heard[j + q]["end"])
+    ok = [i for i, v in enumerate(ts) if v is not None]
+    if len(ok) < 0.6 * len(A):
+        raise RuntimeError(f"only {len(ok)}/{len(A)} words matched the final narration")
+    idx = np.arange(len(A))
+    ts = np.interp(idx, ok, [ts[i] for i in ok])
+    te = np.maximum(np.interp(idx, ok, [te[i] for i in ok]), ts + 0.05)
+    out, pos = [], 0
+    for ws in toks:
+        out.append([(w, float(ts[pos + i]), float(te[pos + i])) for i, w in enumerate(ws)])
+        pos += len(ws)
+    return out[:-1], out[-1]
+
+
+
 def calibrate(stored, work):
     """Characters per second the chosen voice speaks at natural speed. Remembered in `stored` (history.json), so the
     probe (one short request) is only needed the first time - the script is then written to the right length.
@@ -537,6 +567,15 @@ def build_voice(sentences, cta, duration, out_wav, work):
     if speech_end < vlen - 4:
         log.warning("narration ends %.1f s before the video ends (script too short for this voice)", vlen - speech_end)
     cta_words = [(w, cta_start + a, cta_start + b) for w, a, b in cwd] if cwd else None
+    if any(p[4] is None for p in placed) or cta_words is None:
+        try:                                              # no exact word times yet: measure them on the final narration
+            fixed, cfix = post_align(buf[:int((cta_end + 0.6) * SR)], placed, str(cta).strip(), cta_start)
+            if fixed:
+                placed = [(t_, s, e, x, w_ if w_ is not None else fixed[k]) for k, (t_, s, e, x, w_) in enumerate(placed)]
+                cta_words = cta_words or cfix
+                log.info("captions: real word times measured on the final narration")
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not measure word times (%s) - captions use proportional timing", str(e)[:150])
     return {"timeline": [{"text": t_, "start": s, "end": e, "words": w_} for t_, s, e, _, w_ in placed],
             "cta": {"text": str(cta).strip(), "start": cta_start, "end": cta_end, "words": cta_words},
             "body_end": body_end, "end_len": end_len, "speech_end": speech_end, "video_stretch": stretch,
