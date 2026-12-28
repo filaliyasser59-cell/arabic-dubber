@@ -185,28 +185,34 @@
       "date": "2026-12-27T17:42:58+00:00",
       "title": "This Is Next Level Car 🚗",
       "youtube": "https://youtube.com/shorts/LfP7eoqWSMs"
+    },
+    "cYYd-qq9Gos": {
+      "channel": "Dastan",
+      "date": "2026-12-28T19:52:32+00:00",
+      "title": "This Mattress Shocked Everyone 😨",
+      "youtube": "https://youtube.com/shorts/VxmhsmD6JUo"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-27T17:42:58+00:00"
+    "Dastan": "2026-12-28T19:52:32+00:00"
   },
   "failed": {},
-  "counter": 24,
+  "counter": 25,
   "recent_cta": [
-    "شكراً لك على المتابعة! إذا أردت معرفة المزيد، اشترك في القناة واضغط إعجاباً الآن.",
     "اشترك الآن وفعّل الجرس!",
     "انضم إلينا واشترك في القناة!",
     "تابعنا ليصلك كل جديد!",
     "المزيد في انتظارك، فتابع القناة!",
     "قناتنا مليئة بالمفاجآت، فاشترك!",
     "لا تنسَ متابعة القناة!",
-    "اشترك في القناة ولا تفوّت الجديد."
+    "اشترك في القناة ولا تفوّت الجديد.",
+    "اشترك الآن وفعّل الجرس!"
   ],
   "cps": {
-    "gemini:Orus": 11.79,
+    "gemini:Orus": 12.11,
     "gemini:Fenrir": 12.77,
     "gemini:Puck": 12.45
   },
-  "last_scheduled_day": "2026-12-27"
+  "last_scheduled_day": "2026-12-28"
 }
