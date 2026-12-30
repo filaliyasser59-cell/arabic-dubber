@@ -203,28 +203,34 @@
       "date": "2026-12-29T17:47:07+00:00",
       "title": "Cute Baby Cow 🐄",
       "youtube": "https://youtube.com/shorts/8R5nhw2JsiI"
+    },
+    "f9jfHpqcT-s": {
+      "channel": "Dastan",
+      "date": "2026-12-30T17:46:34+00:00",
+      "title": "The Journey of a Fat Cat 🐱",
+      "youtube": "https://youtube.com/shorts/68H3KsS-SRM"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-29T17:47:07+00:00"
+    "Dastan": "2026-12-30T17:46:34+00:00"
   },
   "failed": {},
-  "counter": 27,
+  "counter": 28,
   "recent_cta": [
-    "تابعنا ليصلك كل جديد!",
     "المزيد في انتظارك، فتابع القناة!",
     "قناتنا مليئة بالمفاجآت، فاشترك!",
     "لا تنسَ متابعة القناة!",
     "اشترك في القناة ولا تفوّت الجديد.",
     "اشترك الآن وفعّل الجرس!",
     "تابعنا، فغداً حقيقة جديدة!",
-    "تابعنا ليصلك كل جديد!"
+    "تابعنا ليصلك كل جديد!",
+    "انضم إلينا واشترك في القناة!"
   ],
   "cps": {
-    "gemini:Orus": 11.57,
+    "gemini:Orus": 11.74,
     "gemini:Fenrir": 12.77,
     "gemini:Puck": 12.45
   },
-  "last_scheduled_day": "2026-12-29"
+  "last_scheduled_day": "2026-12-30"
 }
