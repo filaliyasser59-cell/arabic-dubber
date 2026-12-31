@@ -95,6 +95,10 @@ jobs:
           WHISPER_MODEL: ${{ vars.WHISPER_MODEL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           CAPTION_FONT: ${{ vars.CAPTION_FONT }}
+          VIDEO_CAPTION_FONT: ${{ vars.VIDEO_CAPTION_FONT }}
+          LAYERS: ${{ vars.LAYERS }}
+          RESEARCH: ${{ vars.RESEARCH }}
+          INR_PER_USD: ${{ vars.INR_PER_USD }}
           CAPTION_FONT_URL: ${{ vars.CAPTION_FONT_URL }}
           CAPTION_COLOR: ${{ vars.CAPTION_COLOR }}
           END_TEXT: ${{ vars.END_TEXT }}
