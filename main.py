@@ -51,7 +51,7 @@ def load_history():
 def process(ch, v, hist, filter_content=False):
     """Download -> transcribe -> write script -> dub -> render. Returns (render result, metadata)."""
     dv = fetch.download(v)
-    verdict, why = safety.check(dv["path"], WORK)
+    verdict, why, scene = safety.check(dv["path"], WORK)
     if verdict is False and filter_content:
         raise safety.Rejected(why)
     if verdict is None and filter_content and os.getenv("MODESTY_STRICT") == "1":
@@ -60,7 +60,7 @@ def process(ch, v, hist, filter_content=False):
         log.warning("modesty filter would reject this video (%s) - kept because it was chosen by hand", why)
     segs, eng = transcribe.transcribe(dv["path"], WORK, dv["title"])
     cps = dub.calibrate(hist["cps"], WORK)          # how fast the chosen voice speaks -> script of the right length
-    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), (cps * ENERGY if cps else None), eng)
+    tr = translate.localize(segs, dv["title"], dv["duration"], hist.get("recent_cta", []), (cps * ENERGY if cps else None), eng, scene)
     voice = dub.build_voice(tr["sentences"], tr["cta"], dv["duration"], WORK / "voice.wav", WORK)
     key = dub.voice_key(voice["provider"])
     old = hist["cps"].get(key)
