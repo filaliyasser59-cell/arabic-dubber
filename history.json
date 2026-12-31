@@ -209,26 +209,32 @@
       "date": "2026-12-30T17:46:34+00:00",
       "title": "The Journey of a Fat Cat 🐱",
       "youtube": "https://youtube.com/shorts/68H3KsS-SRM"
+    },
+    "OYqi_GTHR_g": {
+      "channel": "Dastan",
+      "date": "2026-12-31T06:30:50+00:00",
+      "title": "This Canyon Shocked Everyone 😨",
+      "youtube": null
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-30T17:46:34+00:00"
+    "Dastan": "2026-12-31T06:30:50+00:00"
   },
   "failed": {},
-  "counter": 28,
+  "counter": 29,
   "recent_cta": [
-    "المزيد في انتظارك، فتابع القناة!",
     "قناتنا مليئة بالمفاجآت، فاشترك!",
     "لا تنسَ متابعة القناة!",
     "اشترك في القناة ولا تفوّت الجديد.",
     "اشترك الآن وفعّل الجرس!",
     "تابعنا، فغداً حقيقة جديدة!",
     "تابعنا ليصلك كل جديد!",
-    "انضم إلينا واشترك في القناة!"
+    "انضم إلينا واشترك في القناة!",
+    "اضغط اشتراك ليصلك المزيد!"
   ],
   "cps": {
-    "gemini:Orus": 11.74,
+    "gemini:Orus": 11.68,
     "gemini:Fenrir": 12.77,
     "gemini:Puck": 12.45
   },
