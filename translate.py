@@ -76,10 +76,15 @@ WHAT THE SPEAKER SAID (keep every item, in this order): {facts}
 VERIFIED EXTRA FACTS (true, from research - weave them in naturally right after the item they belong to): {extras}
 Topic: {topic}
 Arabic words for names / terms: {names}
+WHAT THE FRAMES SHOW (trust it for the names of animals / objects / places): {scene}
+STORY PLAN (follow its order and its closing idea): {plan}
 
 FAITHFULNESS - the most important rules
 - Every sentence must come from the items above or from the VERIFIED EXTRA FACTS. Never add any other facts, numbers, names,
   places, examples or claims. Never drop an item of the video and never change what it means.
+- ARAB AUDIENCE: the narrator is an Arab presenter talking about the world. Money is ALWAYS in US dollars ("نحو 500 دولار"),
+  never rupees / yuan; no "our country / our India / here we"; a custom or place of another country is told in the third person
+  ("في الهند ...") or made general ("في بعض الدول ..."). Names of animals / objects must match what the frames show.
 - LANGUAGE LEVEL - very simple Modern Standard Arabic (فصحى بسيطة): the everyday words that EVERY Arab, from Morocco to Iraq,
   understands at once, like a friendly presenter talking to a general audience. Not dialect (no عامية: never "شو، كتير، هيك،
   ليش، دلوقتي، مرة، حيل"...) but also not literary or bookish: no rare, old, poetic or "heavy" words, no unusual verb forms
@@ -478,12 +483,133 @@ def research(topic, title, facts):
 
 
 
+FX_NOTE = ("1 US dollar is about {inr} Indian rupees, 7.2 Chinese yuan (RMB), 0.93 euro, 0.78 pound, 150 yen, 3.7 dirham, 3.75 riyal; "
+           "1 lakh = 100,000 and 1 crore = 10,000,000")
+
+LOCALIZE_PROMPT = """You adapt the facts of a short video for an ARAB audience. The speaker is probably Indian (or Chinese...), the
+viewers are Arabs. Rewrite the facts below (same order; keep EVERY fact; you may split or merge items) applying these rules:
+1. MONEY: every amount of money becomes US dollars, rounded, written "about $X". Rates: {fx}. Convert lakh / crore first.
+   Unknown currency: keep the amount and name the currency in plain words.
+2. NATIONAL VOICE: when the speaker says "our country / our India / here in India / we", rewrite it as the outside narrator would:
+   third person ("in India ...") when the topic is India itself or something located in it (a monument, a city, a custom);
+   general ("in many countries", "people in some places") when it is only a local remark that would confuse Arab viewers.
+   Never keep "we / our" meaning the speaker's nation.
+3. LOCAL REFERENCES (brands, festivals, celebrities, TV shows, local foods or units): keep only if essential and add a short plain
+   explanation, otherwise make it general. Convert miles, Fahrenheit, pounds, feet to km, Celsius, kg, metres (approximately).
+4. SCENE CHECK: below is what the video frames show. If a fact names an animal, object or place that clearly CONTRADICTS the frames
+   (for example "tiger" while the frames show a lion), correct the name to match the frames and list the correction in "conflicts".
+   If you are not sure, keep the fact unchanged.
+Return ONLY JSON: {{"facts": ["..."], "conflicts": ["what was corrected"]}}
+SCENE: {scene}
+FACTS: """
+
+PLAN_PROMPT = """You are the story editor of a viral educational short video of {seconds} seconds for Arab viewers.
+From the facts of the video and the verified extra facts, plan the narration: the angle that hooks the viewer (a question or a
+surprise), the order of the beats, where each extra fact goes, and how it ends. EVERY fact of the video must be used, the story must
+flow logically with no jump of topic, and the viewer must learn something useful.
+Return ONLY JSON: {{"angle": "...", "beats": [{{"role": "hook|setup|detail|twist|extra|conclusion", "text": "what this beat says, one English line"}}], "closing": "what the last sentence leaves the viewer with"}}
+TITLE: {title}
+FACTS OF THE VIDEO: {facts}
+VERIFIED EXTRA FACTS: {extras}
+"""
+
+CRITIC_PROMPT = """You are the strictest editor of a viral educational channel for Arab viewers. Judge this Arabic voice-over script
+and FIX it.
+
+SOURCE FACTS OF THE VIDEO (all must be present, none changed): {facts}
+VERIFIED EXTRA FACTS (may be used): {extras}
+WHAT THE FRAMES SHOW (trust it for names of animals / objects / places): {scene}
+STORY PLAN: {plan}
+
+Score each criterion 0-10, honestly and harshly:
+- faithful: every source fact is present and means the same; nothing invented beyond the facts and extras
+- complete: no sentence cut off, no half-told item, nothing depends on something missing, a satisfying ending
+- flow: one logical story, each sentence leads to the next, NO sudden change of topic, no repeated sentence
+- clear: simple everyday Modern Standard Arabic every Arab understands at once (no dialect, no bookish / rare words, no tangled long sentence)
+- accuracy: names of animals / objects / places match the frames and facts (a lion is not a tiger); numbers are right
+- local: money in US dollars, no "our India / here in India we", no lakh / crore, no unexplained local references
+- value: the viewer learns something useful or surprising; no empty filler or silly sentence
+- energy: a lively, enthusiastic presenter
+Mark a problem as "must" when it is: a missing fact, a cut or unfinished sentence, a topic jump, a wrong name or number, dialect, India-only
+wording, a nonsense / filler sentence, or a spelling mistake.
+Then return the FULL corrected script in "sentences": fix every problem, keep the order and the total length within 10%, Arabic letters
+only, tashkeel only on ambiguous words, max 14 words per sentence, NO like / subscribe request. If the script is already excellent
+(overall >= 9 and no "must" problem) return it unchanged.
+Return ONLY JSON: {{"scores": {{"faithful": 0, "complete": 0, "flow": 0, "clear": 0, "accuracy": 0, "local": 0, "value": 0, "energy": 0}}, "overall": 0, "problems": [{{"i": 0, "issue": "...", "must": true}}], "sentences": ["..."]}}
+SCRIPT (a list, numbered from 0): """
+
+
+def localize_facts(facts, scene):
+    """Layer: money -> dollars, 'our India' -> neutral narrator, local references explained, names checked against the frames."""
+    fx = FX_NOTE.format(inr=os.getenv("INR_PER_USD", "90"))
+
+    def ok(d):
+        f = d.get("facts")
+        if not isinstance(f, list) or not f or not (0.6 * len(facts) <= len(f) <= 1.6 * len(facts) + 1):
+            return "\"facts\" must keep every fact"
+        return None
+    d = ask(LOCALIZE_PROMPT.format(fx=fx, scene=json.dumps(scene, ensure_ascii=False) if scene else "(not available)")
+            + json.dumps(facts, ensure_ascii=False), validate=ok, temperature=0.1, effort="medium")
+    if not d:
+        return facts, []
+    out = [str(x).strip() for x in d["facts"] if str(x).strip()]
+    if d.get("conflicts"):
+        log.warning("names corrected against the frames: %s", str(d["conflicts"])[:300])
+    return out or facts, [str(c) for c in d.get("conflicts") or []]
+
+
+def plan_story(facts, extras, seconds, title):
+    """Layer: the order of the beats, the hook angle, the closing idea (so the script flows and nothing is lost)."""
+    d = ask(PLAN_PROMPT.format(seconds=int(seconds), title=title, facts=json.dumps(facts, ensure_ascii=False),
+                               extras=json.dumps(extras, ensure_ascii=False)),
+            validate=lambda d: None if isinstance(d.get("beats"), list) and d["beats"] else "no beats", temperature=0.3, effort="medium")
+    return d or None
+
+
+def _script_ok(sents, total):
+    if not isinstance(sents, list) or len(sents) < 3:
+        return "too few sentences"
+    s = [str(x).strip() for x in sents]
+    if any(not AR.search(x) or FOREIGN.search(x) for x in s):
+        return "every sentence must be Arabic only"
+    n = sum(len(x) for x in s)
+    return None if 0.85 * total <= n <= 1.15 * total else f"length changed too much ({n} vs {total} characters)"
+
+
+def critique_loop(sents, facts, extras, scene, plan, rounds=3):
+    """Layer: a strict editor scores the script on 8 criteria and rewrites it; repeated (max 3 rounds) until the score is high and no
+    'must' problem is left. Keeps the best valid version."""
+    best = sents
+    for r in range(rounds):
+        total = sum(len(x) for x in best)
+        d = ask(CRITIC_PROMPT.format(facts=json.dumps(facts, ensure_ascii=False), extras=json.dumps(extras, ensure_ascii=False),
+                                     scene=json.dumps(scene, ensure_ascii=False) if scene else "(not available)",
+                                     plan=json.dumps(plan, ensure_ascii=False) if plan else "(none)")
+                + json.dumps(best, ensure_ascii=False),
+                validate=lambda d, total=total: _script_ok(d.get("sentences"), total), temperature=0.2, effort="medium")
+        if not d:
+            log.warning("critic round %d: no usable answer - keeping the current script", r + 1)
+            break
+        try:
+            overall = float(d.get("overall") or 0)
+        except (TypeError, ValueError):
+            overall = 0.0
+        musts = [p for p in (d.get("problems") or []) if isinstance(p, dict) and p.get("must")]
+        log.info("critic round %d: overall %.1f | scores %s | %d must-fix: %s", r + 1, overall, d.get("scores"), len(musts),
+                 "; ".join(str(p.get("issue"))[:60] for p in musts[:4]))
+        best = [str(x).strip() for x in d["sentences"] if str(x).strip()]
+        if overall >= 8.5 and not musts:
+            break
+    return best
+
+
+
 def pick_cta(recent):
     fresh = [c for c in CTAS if c not in recent] or CTAS
     return random.choice(fresh)
 
 
-def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
+def localize(segs, title, duration, recent_cta=(), cps=None, english="", scene=None):
     """-> {"sentences": [...], "cta", "hook", "thumb", "title", "description", "hashtags", "facts"}
     1) understand what the speaker really said (Hindi + Whisper's English)  2) re-tell it faithfully in Arabic with the
     length of the video  3) independent proofreading (typos, odd words, faithfulness)."""
@@ -493,7 +619,11 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
     keyed = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY"))
     brief = understand(segs, title, english) if keyed else {}
     facts = brief.get("facts") or []
+    conflicts = []
+    if facts and keyed and os.getenv("LAYERS", "1") != "0":
+        facts, conflicts = localize_facts(facts, scene)                       # layer: dollars, neutral narrator, names vs frames
     extras = research(brief.get("topic") or title, title, facts) if facts else []
+    plan = plan_story(facts, extras, duration, title) if facts and os.getenv("LAYERS", "1") != "0" else None     # layer: story plan
     faithful = sum(len(str(f)) for f in facts) + sum(len(e) for e in extras)     # what a faithful, enriched telling needs
     lo = int(min(0.88 * target, 2.0 * faithful)) if faithful else int(0.88 * target)
     lo = max(lo, 80)
@@ -505,7 +635,9 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
         else f'(not prepared - work out what was said from the transcript below and the title: {title}; English: {english})',
         names=json.dumps(brief.get("names") or {}, ensure_ascii=False), min_chars=lo, max_chars=hi,
         target_chars=max(lo, min(target, hi)),
-        extras=json.dumps(extras, ensure_ascii=False) if extras else "(none found - use only the items of the video)") + \
+        extras=json.dumps(extras, ensure_ascii=False) if extras else "(none found - use only the items of the video)",
+        scene=json.dumps(scene, ensure_ascii=False) if scene else "(not available)",
+        plan=json.dumps(plan, ensure_ascii=False) if plan else "(none - plan it yourself: hook, logical development, closing)") + \
         ("" if facts else "\nTRANSCRIPT: " + json.dumps(items, ensure_ascii=False))
     soft = {"n": 0}
     data = ask(prompt, validate=lambda d: check(d, lo, hi, recent, soft), temperature=0.3, effort="medium")
@@ -514,6 +646,8 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
         data = fallback(segs, title, recent)
     else:
         sents = [str(x).strip() for x in data["sentences"] if str(x).strip()]
+        if facts and os.getenv("LAYERS", "1") != "0":
+            sents = critique_loop(sents, facts, extras, scene, plan)             # layers: critic scores + rewrites until excellent
         data["sentences"] = proofread(sents, (facts or [english or title]) + extras, sum(len(x) for x in sents))
     data["sentences"] = [str(x).strip() for x in data["sentences"] if str(x).strip()]
     if keyed and facts:                                  # dedicated pass: clear hook / thumbnail title / title from the FINAL script
@@ -537,6 +671,7 @@ def localize(segs, title, duration, recent_cta=(), cps=None, english=""):
     data["hashtags"] = [str(h).strip("# ") for h in data.get("hashtags") or []][:6]
     data["facts"] = facts
     data["extras"] = extras
+    data["conflicts"] = conflicts
     log.info("script: %d sentences, %d characters (target %d for %.0f s)", len(data["sentences"]),
              sum(len(x) for x in data["sentences"]), target, duration)
     return data
