@@ -256,8 +256,8 @@ def caption_events_ass(font, timeline, anchor=None):
         cx = min(max(ax, tw / 2 + 50), W - tw / 2 - 50)
         nxt = evs[k + 1][0] if k + 1 < len(evs) else None
         if nxt is not None and nxt - e < 0.30:
-            e = max(e, nxt)                            # next phrase follows at once: hold until it replaces this one
-            fade_out = 0
+            e = nxt                                    # next phrase follows at once: this one ends exactly when it starts
+            fade_out = 0                               # (never two captions on screen at the same time)
         else:
             fade_out = 140
         tag = (f"\\an5\\move({int(cx)},{int(ay) + 22},{int(cx)},{int(ay)},0,170)\\fs{fs}\\fad(80,{fade_out})\\blur0.9"
