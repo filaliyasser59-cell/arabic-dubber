@@ -246,7 +246,8 @@ def align_clips(pcm, texts, work):
     """Cut ONE narration into one clip per text using the REAL word times heard by Whisper, so
     (1) anything spoken before the script (e.g. an instruction the engine read aloud) is dropped,
     (2) sentence boundaries are exact, (3) every word has its true time for the captions.
-    Returns (clips, words) - words[k] = [(word, t_start, t_end)] relative to clip k."""
+    Returns (clips, words, heard_share) - words[k] = [(word, t_start, t_end)] relative to clip k; heard_share = share of the
+    script words Whisper recognised in the audio (a measure of how correctly the voice read the script)."""
     heard = whisper_word_dicts(pcm, work)
     toks = [t.split() for t in texts]
     flat = [(k, w) for k, ws in enumerate(toks) for w in ws]
@@ -279,7 +280,7 @@ def align_clips(pcm, texts, work):
         base = cuts[k] + off / SR
         clips.append(seg)
         words.append([(toks[k][i - first[k]], float(ts[i] - base), float(te[i] - base)) for i in range(first[k], last[k] + 1)])
-    return clips, words
+    return clips, words, len(ok) / len(A)
 
 
 def _norm_ar(s):
@@ -427,12 +428,26 @@ def synth_all(texts, cta, work, provider):
     speak sentence by sentence. `words` = per-clip [(word, t0, t1)] or None."""
     if provider == "gemini":
         allt = list(texts) + [cta]
-        pcm = _gemini_pcm("\n".join(allt), work)
-        try:
-            parts, words = align_clips(pcm, allt, work) if os.getenv("GROQ_API_KEY") else (None, None)
-        except Exception as e:  # noqa: BLE001
-            log.warning("word alignment failed (%s) - cutting at the pauses instead", str(e)[:150])
+        best = None                                           # (heard_share, pcm, parts, words)
+        for take in range(2):
+            pcm = _gemini_pcm("\n".join(allt), work)
             parts = words = None
+            share = 0.0
+            if os.getenv("GROQ_API_KEY"):
+                try:
+                    parts, words, share = align_clips(pcm, allt, work)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("word alignment failed (%s)", str(e)[:150])
+            else:
+                share = 1.0                                   # cannot check without Whisper: accept the first take
+            if best is None or share > best[0]:
+                best = (share, pcm, parts, words)
+            if share >= 0.88:
+                break
+            log.warning("DUBBING CHECK: only %.0f%% of the script was read as written (take %d) - %s", share * 100, take + 1,
+                        "asking for a second take" if take == 0 else "keeping the better take")
+        share, pcm, parts, words = best
+        log.info("dubbing check: %.0f%% of the script words were heard as written", share * 100)
         if parts is None:
             parts, words = split_clip(pcm, allt), None
         return parts[:-1], parts[-1], (words[:-1] if words else None), (words[-1] if words else None)
