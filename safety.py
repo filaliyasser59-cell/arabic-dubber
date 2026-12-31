@@ -26,7 +26,10 @@ Flag the video ONLY if you clearly see at least one of these:
 Ordinary everyday clothing on girls and women (jeans, long trousers, dresses or skirts to the knee or longer, jackets, coats,
 t-shirts, sportswear that is not revealing, with or without a headscarf) is FINE and must NOT be flagged. Being a woman or a
 girl is never a reason by itself. Men in normal clothes or sportswear are fine unless nude or sexual. When in doubt, do not flag.
-Answer ONLY with JSON: {"flag": true or false, "reason": "short English reason", "confidence": number between 0 and 1}"""
+ALSO describe what the frames show, precisely (it is used to check the narration): the exact species / type of every animal and
+object (say "lion" or "tiger", "electric tricycle" or "car" - only if you can tell), the place, any readable on-screen text, and what happens.
+Answer ONLY with JSON: {"flag": true or false, "reason": "short English reason", "confidence": number between 0 and 1,
+"scene": {"subjects": ["exact species / object types"], "setting": "...", "on_screen_text": ["..."], "action": "one sentence"}}"""
 
 HARM = ["HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_DANGEROUS_CONTENT"]
 GEMINI_MODELS = [m.strip() for m in os.getenv(
@@ -58,7 +61,8 @@ def _parse(text):
     if not m:
         raise ValueError("no JSON in the answer")
     d = json.loads(m.group(0))
-    return bool(d.get("flag")), str(d.get("reason") or ""), float(d.get("confidence") or 0.0)
+    scene = d.get("scene") if isinstance(d.get("scene"), dict) else None
+    return bool(d.get("flag")), str(d.get("reason") or ""), float(d.get("confidence") or 0.0), scene
 
 
 def _gemini(frames, key):
@@ -76,10 +80,10 @@ def _gemini(frames, key):
                 continue
             j = r.json()
             if (j.get("promptFeedback") or {}).get("blockReason"):          # the model refused to look: that itself is a sign
-                return True, "blocked by the model's safety filter (" + j["promptFeedback"]["blockReason"] + ")", 1.0
+                return True, "blocked by the model's safety filter (" + j["promptFeedback"]["blockReason"] + ")", 1.0, None
             cand = (j.get("candidates") or [{}])[0]
             if cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "IMAGE_SAFETY"):
-                return True, "blocked by the model's safety filter", 1.0
+                return True, "blocked by the model's safety filter", 1.0, None
             return _parse("".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", [])))
         except Exception as e:  # noqa: BLE001
             last = f"{model}: {str(e)[:100]}"
@@ -98,13 +102,14 @@ def _groq(frames, key):
 
 
 def check(video, work):
-    """-> (verdict, reason): True = fine, False = reject, None = could not check."""
+    """-> (verdict, reason, scene): verdict True = fine, False = reject, None = could not check; scene = what the frames show
+    (dict with subjects / setting / on_screen_text / action) or None. One vision call does both jobs."""
     if os.getenv("MODESTY_FILTER", "1") == "0":
-        return True, "filter off"
+        return True, "filter off", None
     from dub import gemini_key
     frames = _frames(video, work, 8)
     if len(frames) < 3:
-        return None, "could not read frames"
+        return None, "could not read frames", None
     attempts = []
     if gemini_key():
         attempts.append(("gemini", lambda: _gemini(frames, gemini_key())))
@@ -112,10 +117,12 @@ def check(video, work):
         attempts.append(("groq", lambda: _groq(frames, os.environ["GROQ_API_KEY"])))
     for name, fn in attempts:
         try:
-            flag, reason, conf = fn()
+            flag, reason, conf, scene = fn()
         except Exception as e:  # noqa: BLE001
             log.warning("modesty check with %s failed: %s", name, str(e)[:160])
             continue
         log.info("modesty check (%s): flag=%s confidence=%.2f %s", name, flag, conf, reason[:120])
-        return (not (flag and conf >= 0.5)), reason
-    return None, "no vision model available"
+        if scene:
+            log.info("scene: %s", str(scene)[:300])
+        return (not (flag and conf >= 0.5)), reason, scene
+    return None, "no vision model available", None
