@@ -215,28 +215,41 @@
       "date": "2026-12-31T06:30:50+00:00",
       "title": "This Canyon Shocked Everyone 😨",
       "youtube": null
+    },
+    "YIfhpH_ZPvA": {
+      "channel": "Dastan",
+      "date": "2026-12-31T17:36:59+00:00",
+      "title": "The Sea Water Mystery Confused Everyone 🌊",
+      "youtube": null,
+      "skipped": "The video features women wearing swimsuits in a public swimming environment, which violates conservative content guidelines."
+    },
+    "DkVhaIQy9mY": {
+      "channel": "Dastan",
+      "date": "2026-12-31T17:48:17+00:00",
+      "title": "The Most Expensive Cheese 🧀",
+      "youtube": "https://youtube.com/shorts/PJl_V_8LmHs"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-31T06:30:50+00:00"
+    "Dastan": "2026-12-31T17:48:17+00:00"
   },
   "failed": {},
-  "counter": 29,
+  "counter": 30,
   "recent_cta": [
-    "قناتنا مليئة بالمفاجآت، فاشترك!",
     "لا تنسَ متابعة القناة!",
     "اشترك في القناة ولا تفوّت الجديد.",
     "اشترك الآن وفعّل الجرس!",
     "تابعنا، فغداً حقيقة جديدة!",
     "تابعنا ليصلك كل جديد!",
     "انضم إلينا واشترك في القناة!",
-    "اضغط اشتراك ليصلك المزيد!"
+    "اضغط اشتراك ليصلك المزيد!",
+    "قناتنا مليئة بالمفاجآت، فاشترك!"
   ],
   "cps": {
-    "gemini:Orus": 11.68,
+    "gemini:Orus": 11.1,
     "gemini:Fenrir": 12.77,
     "gemini:Puck": 12.45
   },
-  "last_scheduled_day": "2026-12-30"
+  "last_scheduled_day": "2026-12-31"
 }
