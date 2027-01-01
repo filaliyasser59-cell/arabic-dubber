@@ -228,28 +228,48 @@
       "date": "2026-12-31T17:48:17+00:00",
       "title": "The Most Expensive Cheese 🧀",
       "youtube": "https://youtube.com/shorts/PJl_V_8LmHs"
+    },
+    "V0f8t_OPGPQ": {
+      "channel": "Dastan",
+      "date": "2027-01-01T17:37:05+00:00",
+      "title": "Rugby Players Are Built Different 😱",
+      "youtube": null,
+      "skipped": "Female athletes wearing very short high-cut shorts exposing thighs during lineout lifts."
+    },
+    "K4z3qzrIIjQ": {
+      "channel": "Dastan",
+      "date": "2027-01-01T17:38:48+00:00",
+      "title": "This Fruit Is Built Different 😱",
+      "youtube": null,
+      "skipped": "A woman is shown wearing a tight, low-cut tank top revealing chest and shoulders."
+    },
+    "XJPjwEQKKOc": {
+      "channel": "Dastan",
+      "date": "2027-01-01T17:48:14+00:00",
+      "title": "This Dog Was Saved By A Human Chain 🐕😱",
+      "youtube": "https://youtube.com/shorts/wLW2A5Nswxw"
     }
   },
   "channel_last_used": {
     "Original channel": "2026-12-08T04:28:22+00:00",
-    "Dastan": "2026-12-31T17:48:17+00:00"
+    "Dastan": "2027-01-01T17:48:14+00:00"
   },
   "failed": {},
-  "counter": 30,
+  "counter": 31,
   "recent_cta": [
-    "لا تنسَ متابعة القناة!",
     "اشترك في القناة ولا تفوّت الجديد.",
     "اشترك الآن وفعّل الجرس!",
     "تابعنا، فغداً حقيقة جديدة!",
     "تابعنا ليصلك كل جديد!",
     "انضم إلينا واشترك في القناة!",
     "اضغط اشتراك ليصلك المزيد!",
-    "قناتنا مليئة بالمفاجآت، فاشترك!"
+    "قناتنا مليئة بالمفاجآت، فاشترك!",
+    "لا تنسَ متابعة القناة!"
   ],
   "cps": {
-    "gemini:Orus": 11.1,
+    "gemini:Orus": 11.76,
     "gemini:Fenrir": 12.77,
     "gemini:Puck": 12.45
   },
-  "last_scheduled_day": "2026-12-31"
+  "last_scheduled_day": "2027-01-01"
 }
